@@ -14,14 +14,21 @@ import {
   FlaskConical,
   Store,
   CloudSun,
+  Phone,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Plus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TranslatedText, useTranslatedTexts } from '../context/DynamicTranslationContext';
 import {
+  createVerifiedAgriService,
   fetchDirectionsRoute,
   fetchWeather,
   geocodeLocation,
-  searchNearbyAgriPlaces,
+  searchNearbyAgriPlacesWithMeta,
 } from '../services/api';
 import { getNormalizedLang } from '../translations/i18n';
 import { AgriServicesMap } from '../components/AgriServicesMap';
@@ -68,11 +75,12 @@ const AGRI_CATEGORIES: ServiceCategory[] = [
 ];
 
 const DEFAULT_CENTER = { lat: 12.9716, lng: 77.5946 };
+const PAGE_SIZE = 10;
 
 export const AgriMapPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const currentLang = getNormalizedLang(i18n.language);
-  const { profile } = useAuth();
+  const { profile, token } = useAuth();
 
   const initialLocation =
     profile?.district && profile?.state
@@ -90,6 +98,7 @@ export const AgriMapPage: React.FC = () => {
   const [centerLabel, setCenterLabel] = useState<string>(initialLocation);
   const [weatherSummary, setWeatherSummary] = useState<WeatherReport | null>(null);
   const [places, setPlaces] = useState<AgriPlaceItem[]>([]);
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [activeRoute, setActiveRoute] = useState<RouteInfo | null>(null);
   const [loadingRouteId, setLoadingRouteId] = useState<string | null>(null);
@@ -97,26 +106,56 @@ export const AgriMapPage: React.FC = () => {
   const [loadingPlaces, setLoadingPlaces] = useState(false);
   const [locating, setLocating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const initializedRef = useRef(false);
+  const [partialWarning, setPartialWarning] = useState<string | null>(null);
 
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newSvcName, setNewSvcName] = useState('');
+  const [newSvcAddress, setNewSvcAddress] = useState('');
+  const [newSvcVillage, setNewSvcVillage] = useState('');
+  const [newSvcDistrict, setNewSvcDistrict] = useState('');
+  const [newSvcPhone, setNewSvcPhone] = useState('');
+  const [newSvcCategory, setNewSvcCategory] = useState('mandi');
+  const [savingSvc, setSavingSvc] = useState(false);
+  const [svcFeedback, setSvcFeedback] = useState<string | null>(null);
+
+  const initializedRef = useRef(false);
   const hasResolvedLocationRef = useRef(false);
+  const lastGeocodedInputRef = useRef(initialLocation.trim());
+  const searchSeqRef = useRef(0);
+
+  const haversineKm = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+    const earthRadiusKm = 6371;
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
 
   const runSearchForCenter = async (
     coords: { lat: number; lng: number },
     queryInputParam: string | string[],
     radius = radiusMeters,
     lang = currentLang,
-    categoryId?: string
+    categoryId?: string,
+    bypassCache = false
   ) => {
+    const seq = ++searchSeqRef.current;
+    setPlaces([]);
     setLoadingPlaces(true);
     setErrorMsg(null);
+    setPartialWarning(null);
     setSelectedPlaceId(null);
     setActiveRoute(null);
+    setCurrentPage(1);
+
     try {
       const textQueries = Array.isArray(queryInputParam)
         ? queryInputParam
         : [queryInputParam];
-      const results = await searchNearbyAgriPlaces({
+      const { places: results, partialWarning: warning } = await searchNearbyAgriPlacesWithMeta({
         categoryId,
         textQuery: textQueries[0],
         textQueries,
@@ -124,19 +163,36 @@ export const AgriMapPage: React.FC = () => {
         lng: coords.lng,
         radiusMeters: radius,
         languageCode: lang,
+        bypassCache,
       });
+
+      if (seq !== searchSeqRef.current) return;
+
       const maxKm = radius / 1000;
       const filteredSorted = results
-        .filter((p) => p.distanceKm == null || p.distanceKm <= maxKm)
-        .sort((a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0));
+        .map((p) => {
+          const computedKm = haversineKm(coords.lat, coords.lng, p.latitude, p.longitude);
+          return {
+            ...p,
+            distanceKm: Number(computedKm.toFixed(1)),
+            _rawDistanceKm: computedKm,
+          };
+        })
+        .filter((p) => Number.isFinite(p._rawDistanceKm) && p._rawDistanceKm <= maxKm)
+        .sort((a, b) => a._rawDistanceKm - b._rawDistanceKm)
+        .map(({ _rawDistanceKm: _, ...rest }) => rest);
       setPlaces(filteredSorted);
+      setPartialWarning(warning || null);
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setErrorMsg(
         err instanceof Error ? err.message : t('agriMap.placesError')
       );
       setPlaces([]);
     } finally {
-      setLoadingPlaces(false);
+      if (seq === searchSeqRef.current) {
+        setLoadingPlaces(false);
+      }
     }
   };
 
@@ -147,18 +203,27 @@ export const AgriMapPage: React.FC = () => {
     lang = currentLang,
     categoryId?: string
   ) => {
+    const seq = ++searchSeqRef.current;
+    setPlaces([]);
     setLoadingPlaces(true);
     setErrorMsg(null);
+    setPartialWarning(null);
     setSelectedPlaceId(null);
     setActiveRoute(null);
+    setCurrentPage(1);
+
     try {
       const geo = await geocodeLocation({ ...params, lang });
+      if (seq !== searchSeqRef.current) return;
+
       const nextCenter = { lat: geo.latitude, lng: geo.longitude };
       hasResolvedLocationRef.current = true;
+      lastGeocodedInputRef.current = (params.location || geo.locationName || '').trim();
       setCenter(nextCenter);
       setCenterLabel(geo.locationName);
       if (params.lat !== undefined && params.lng !== undefined && geo.locationName) {
         setLocationInput(geo.locationName);
+        lastGeocodedInputRef.current = geo.locationName.trim();
       }
 
       // Fetch weather non-blockingly using exact same coordinates
@@ -169,14 +234,19 @@ export const AgriMapPage: React.FC = () => {
         lang,
       })
         .then((weatherData) => {
-          setWeatherSummary(weatherData);
+          if (seq === searchSeqRef.current) {
+            setWeatherSummary(weatherData);
+          }
         })
         .catch(() => {
-          setWeatherSummary(null);
+          if (seq === searchSeqRef.current) {
+            setWeatherSummary(null);
+          }
         });
 
       await runSearchForCenter(nextCenter, queryInputParam, radius, lang, categoryId);
     } catch (err) {
+      if (seq !== searchSeqRef.current) return;
       setPlaces([]);
       setWeatherSummary(null);
       setErrorMsg(err instanceof Error ? err.message : t('agriMap.locationError'));
@@ -212,16 +282,36 @@ export const AgriMapPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentLang]);
 
+  const totalPages = Math.max(1, Math.ceil(places.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIdx = (safePage - 1) * PAGE_SIZE;
+  const paginatedPlaces = useMemo(
+    () => places.slice(pageStartIdx, pageStartIdx + PAGE_SIZE),
+    [places, pageStartIdx]
+  );
+
   const dynamicTexts = useMemo(() => {
     return [
       centerLabel,
       weatherSummary?.locationName,
       weatherSummary?.current?.conditionText,
-      ...places.flatMap((p) => [p.name, p.address, p.primaryType]),
+      ...paginatedPlaces.flatMap((p) => [p.name, p.address, p.primaryType, p.village, p.district]),
     ];
-  }, [centerLabel, weatherSummary, places]);
+  }, [centerLabel, weatherSummary, paginatedPlaces]);
 
   const tr = useTranslatedTexts(dynamicTexts);
+
+  const handleSelectPlaceFromMap = (place: AgriPlaceItem | null) => {
+    if (!place) {
+      setSelectedPlaceId(null);
+      return;
+    }
+    setSelectedPlaceId(place.id);
+    const idx = places.findIndex((p) => p.id === place.id);
+    if (idx !== -1) {
+      setCurrentPage(Math.floor(idx / PAGE_SIZE) + 1);
+    }
+  };
 
   const handleLocationSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -235,21 +325,79 @@ export const AgriMapPage: React.FC = () => {
     );
   };
 
+  const needsLocationResolve = () =>
+    Boolean(
+      locationInput.trim() &&
+        locationInput.trim().toLowerCase() !== lastGeocodedInputRef.current.toLowerCase()
+    );
+
   const handleCustomQuerySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customQuery.trim()) return;
-    void runSearchForCenter(center, customQuery.trim(), radiusMeters, currentLang, undefined);
+    if (needsLocationResolve()) {
+      void resolveLocationAndSearch(
+        { location: locationInput.trim() },
+        customQuery.trim(),
+        radiusMeters,
+        currentLang,
+        undefined
+      );
+    } else {
+      void runSearchForCenter(center, customQuery.trim(), radiusMeters, currentLang, undefined);
+    }
   };
 
   const handleCategoryClick = (cat: ServiceCategory) => {
     setSelectedCategory(cat);
+    setNewSvcCategory(cat.id);
     setCustomQuery('');
-    void runSearchForCenter(center, cat.queries, radiusMeters, currentLang, cat.id);
+    if (needsLocationResolve()) {
+      void resolveLocationAndSearch(
+        { location: locationInput.trim() },
+        cat.queries,
+        radiusMeters,
+        currentLang,
+        cat.id
+      );
+    } else {
+      void runSearchForCenter(center, cat.queries, radiusMeters, currentLang, cat.id);
+    }
   };
 
   const handleRadiusChange = (nextRadius: number) => {
     setRadiusMeters(nextRadius);
-    void runSearchForCenter(center, activeQueryParam, nextRadius, currentLang, activeCategoryId);
+    if (needsLocationResolve()) {
+      void resolveLocationAndSearch(
+        { location: locationInput.trim() },
+        activeQueryParam,
+        nextRadius,
+        currentLang,
+        activeCategoryId
+      );
+    } else {
+      void runSearchForCenter(center, activeQueryParam, nextRadius, currentLang, activeCategoryId);
+    }
+  };
+
+  const handleRetrySearch = () => {
+    if (!hasResolvedLocationRef.current && locationInput.trim()) {
+      void resolveLocationAndSearch(
+        { location: locationInput.trim() },
+        activeQueryParam,
+        radiusMeters,
+        currentLang,
+        activeCategoryId
+      );
+    } else {
+      void runSearchForCenter(
+        center,
+        activeQueryParam,
+        radiusMeters,
+        currentLang,
+        activeCategoryId,
+        true
+      );
+    }
   };
 
   const handleShowRoute = async (place: AgriPlaceItem) => {
@@ -279,27 +427,93 @@ export const AgriMapPage: React.FC = () => {
     }
     setLocating(true);
     setErrorMsg(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false);
-        const coords = {
-          lat: Number(pos.coords.latitude.toFixed(4)),
-          lng: Number(pos.coords.longitude.toFixed(4)),
-        };
-        void resolveLocationAndSearch(
-          coords,
-          activeQueryParam,
-          radiusMeters,
-          currentLang,
-          activeCategoryId
-        );
-      },
-      () => {
-        setLocating(false);
+
+    const onSuccess = (pos: GeolocationPosition) => {
+      setLocating(false);
+      const coords = {
+        lat: Number(pos.coords.latitude.toFixed(5)),
+        lng: Number(pos.coords.longitude.toFixed(5)),
+      };
+      void resolveLocationAndSearch(
+        coords,
+        activeQueryParam,
+        radiusMeters,
+        currentLang,
+        activeCategoryId
+      );
+    };
+
+    const handleFinalError = (err: GeolocationPositionError) => {
+      setLocating(false);
+      if (err.code === err.PERMISSION_DENIED) {
         setErrorMsg(t('agriMap.geoDenied'));
+      } else if (err.code === err.TIMEOUT) {
+        setErrorMsg(t('agriMap.geoTimeout'));
+      } else {
+        setErrorMsg(t('agriMap.geoUnavailablePos'));
+      }
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      onSuccess,
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          handleFinalError(err);
+          return;
+        }
+        // Fallback to network/low-accuracy geolocation if high-accuracy GPS fails or times out
+        navigator.geolocation.getCurrentPosition(onSuccess, handleFinalError, {
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 300000,
+        });
       },
-      { enableHighAccuracy: false, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 }
     );
+  };
+
+  const handleSaveVerifiedService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) {
+      setSvcFeedback(t('agriMap.loginToAddVerified'));
+      return;
+    }
+    setSavingSvc(true);
+    setSvcFeedback(null);
+    try {
+      await createVerifiedAgriService(
+        {
+          category: newSvcCategory,
+          name: newSvcName.trim(),
+          address: newSvcAddress.trim(),
+          village: newSvcVillage.trim() || undefined,
+          district: newSvcDistrict.trim() || undefined,
+          phone: newSvcPhone.trim() || undefined,
+          latitude: center.lat,
+          longitude: center.lng,
+        },
+        token
+      );
+      setNewSvcName('');
+      setNewSvcAddress('');
+      setNewSvcVillage('');
+      setNewSvcDistrict('');
+      setNewSvcPhone('');
+      setShowAddForm(false);
+      setSvcFeedback(t('agriMap.verifiedSavedMsg'));
+      await runSearchForCenter(
+        center,
+        activeQueryParam,
+        radiusMeters,
+        currentLang,
+        activeCategoryId,
+        true
+      );
+    } catch (err) {
+      setSvcFeedback(err instanceof Error ? err.message : t('agriMap.placesError'));
+    } finally {
+      setSavingSvc(false);
+    }
   };
 
   const displayCenterLabel = tr(centerLabel);
@@ -361,18 +575,23 @@ export const AgriMapPage: React.FC = () => {
             </div>
             <button
               type="submit"
-              disabled={loadingPlaces}
-              className="px-4 py-2 bg-[#17613A] hover:bg-[#207747] disabled:opacity-60 text-white text-sm font-semibold rounded whitespace-nowrap"
+              disabled={loadingPlaces || locating}
+              className="px-4 py-2 bg-[#17613A] hover:bg-[#207747] disabled:opacity-60 text-white text-sm font-semibold rounded whitespace-nowrap inline-flex items-center gap-1.5"
             >
-              {t('agriMap.setAreaBtn')}
+              {loadingPlaces && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              <span>{t('agriMap.setAreaBtn')}</span>
             </button>
             <button
               type="button"
               onClick={handleUseGps}
               disabled={locating || loadingPlaces}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#F5F8F5] hover:bg-[#E6EFE9] border border-[#E5E7EB] text-[#17613A] text-sm font-semibold rounded whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#F5F8F5] hover:bg-[#E6EFE9] disabled:opacity-60 border border-[#E5E7EB] text-[#17613A] text-sm font-semibold rounded whitespace-nowrap"
             >
-              <LocateFixed className="w-4 h-4" aria-hidden="true" />
+              {locating ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <LocateFixed className="w-4 h-4" aria-hidden="true" />
+              )}
               <span>{locating ? t('agriMap.locating') : t('agriMap.useGps')}</span>
             </button>
           </form>
@@ -403,6 +622,8 @@ export const AgriMapPage: React.FC = () => {
               <option value={10000}>{t('agriMap.within10Km')}</option>
               <option value={25000}>{t('agriMap.within25Km')}</option>
               <option value={50000}>{t('agriMap.within50Km')}</option>
+              <option value={100000}>{t('agriMap.within100Km')}</option>
+              <option value={200000}>{t('agriMap.within200Km')}</option>
             </select>
             <button
               type="submit"
@@ -414,7 +635,7 @@ export const AgriMapPage: React.FC = () => {
           </form>
         </div>
 
-        {/* Service Category Filters */}
+        {/* Service Category Filters (Exact 5 categories) */}
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
           {AGRI_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
@@ -439,11 +660,39 @@ export const AgriMapPage: React.FC = () => {
       </div>
 
       {errorMsg && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-2.5 text-sm text-red-800">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-red-800">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              <TranslatedText text={errorMsg} />
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRetrySearch}
+            disabled={loadingPlaces}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-300 hover:bg-red-100 text-red-800 text-xs font-semibold rounded"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{t('agriMap.retryBtn')}</span>
+          </button>
+        </div>
+      )}
+
+      {partialWarning && !errorMsg && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
           <span>
-            <TranslatedText text={errorMsg} />
+            <TranslatedText text={partialWarning} />
           </span>
+          <button
+            type="button"
+            onClick={handleRetrySearch}
+            disabled={loadingPlaces}
+            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold rounded"
+          >
+            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+            <span>{t('agriMap.retryBtn')}</span>
+          </button>
         </div>
       )}
 
@@ -455,7 +704,7 @@ export const AgriMapPage: React.FC = () => {
             centerLabel={centerLabel}
             places={places}
             selectedPlaceId={selectedPlaceId}
-            onSelectPlace={(p) => setSelectedPlaceId(p ? p.id : null)}
+            onSelectPlace={handleSelectPlaceFromMap}
             onShowRoute={handleShowRoute}
             routeCoordinates={activeRoute?.coordinates || null}
             radiusMeters={radiusMeters}
@@ -496,7 +745,7 @@ export const AgriMapPage: React.FC = () => {
 
         {/* Places Results List */}
         <div className="lg:col-span-5 bg-white border border-[#E5E7EB] rounded-xl p-5">
-          <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
+          <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB] gap-2">
             <div>
               <h2 className="text-base font-bold text-[#17613A]">
                 {customQuery.trim()
@@ -506,12 +755,23 @@ export const AgriMapPage: React.FC = () => {
               <p className="text-xs text-[#303030]/70">
                 {loadingPlaces
                   ? t('agriMap.searchingPlaces')
+                  : errorMsg
+                  ? errorMsg
                   : t('agriMap.placesFound', {
                       count: places.length,
                       location: displayCenterLabel,
                     })}
               </p>
             </div>
+            {!loadingPlaces && places.length > 0 && (
+              <span className="text-[11px] font-semibold text-[#17613A] tabular-nums shrink-0">
+                {t('agriMap.showingRange', {
+                  start: pageStartIdx + 1,
+                  end: Math.min(pageStartIdx + PAGE_SIZE, places.length),
+                  total: places.length,
+                })}
+              </span>
+            )}
           </div>
 
           <div className="mt-3 space-y-3 max-h-[480px] overflow-y-auto pr-1">
@@ -522,18 +782,62 @@ export const AgriMapPage: React.FC = () => {
                   className="h-24 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg animate-pulse"
                 />
               ))
+            ) : errorMsg ? (
+              <div className="p-6 text-center bg-red-50/70 rounded-lg border border-red-200 space-y-2.5">
+                <p className="text-sm font-semibold text-red-800">
+                  <TranslatedText text={errorMsg} />
+                </p>
+                <button
+                  type="button"
+                  onClick={handleRetrySearch}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#17613A] hover:bg-[#207747] text-white text-xs font-semibold rounded"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('agriMap.retryBtn')}</span>
+                </button>
+              </div>
             ) : places.length === 0 ? (
-              <div className="p-6 text-center bg-[#F5F8F5] rounded-lg border border-[#E5E7EB]">
-                <p className="text-sm font-semibold text-[#17613A]">
-                  {t('agriMap.noPlacesTitle')}
-                </p>
-                <p className="mt-1 text-xs text-[#303030]/80">
-                  {t('agriMap.noPlacesHint')}
-                </p>
+              <div className="p-6 text-center bg-[#F5F8F5] rounded-lg border border-[#E5E7EB] space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#17613A]">
+                    {t('agriMap.noPlacesTitle')}
+                  </p>
+                  <p className="mt-1 text-xs text-[#303030]/80">
+                    {t('agriMap.noPlacesHint')}
+                  </p>
+                </div>
+                {radiusMeters < 200000 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {[50000, 100000, 200000]
+                      .filter((r) => r > radiusMeters)
+                      .map((nextR) => (
+                        <button
+                          key={nextR}
+                          type="button"
+                          onClick={() => handleRadiusChange(nextR)}
+                          className="px-3 py-1.5 text-xs font-semibold bg-white border border-[#17613A]/30 hover:bg-[#E6EFE9] text-[#17613A] rounded"
+                        >
+                          {nextR === 50000
+                            ? t('agriMap.within50Km')
+                            : nextR === 100000
+                            ? t('agriMap.within100Km')
+                            : t('agriMap.within200Km')}
+                        </button>
+                      ))}
+                  </div>
+                )}
               </div>
             ) : (
-              places.map((place, index) => {
+              paginatedPlaces.map((place, index) => {
                 const selected = selectedPlaceId === place.id;
+                const globalNumber = pageStartIdx + index + 1;
+                const locationMeta = [
+                  place.village ? tr(place.village) : null,
+                  place.district ? tr(place.district) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+
                 return (
                   <div
                     key={place.id}
@@ -555,7 +859,7 @@ export const AgriMapPage: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="text-[11px] font-bold uppercase tracking-wider text-[#F47721]">
-                          #{index + 1} ·{' '}
+                          #{globalNumber} ·{' '}
                           {place.primaryType
                             ? tr(place.primaryType)
                             : t('agriMap.defaultType')}
@@ -570,10 +874,16 @@ export const AgriMapPage: React.FC = () => {
                             {place.distanceKm.toFixed(1)} km
                           </span>
                         )}
-                        {place.businessStatus === 'OPERATIONAL' && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 bg-[#E6EFE9] text-[#17613A] rounded">
-                            {t('agriMap.openListing')}
+                        {place.source === 'supabase' ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 bg-[#FFF4EC] text-[#B84D08] border border-[#F47721]/30 rounded">
+                            {t('agriMap.supabaseVerified')}
                           </span>
+                        ) : (
+                          place.businessStatus === 'OPERATIONAL' && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 bg-[#E6EFE9] text-[#17613A] rounded">
+                              {t('agriMap.openListing')}
+                            </span>
+                          )
                         )}
                       </div>
                     </div>
@@ -581,6 +891,27 @@ export const AgriMapPage: React.FC = () => {
                     <p className="mt-1.5 text-xs text-[#303030]/80 leading-relaxed">
                       {tr(place.address)}
                     </p>
+
+                    {(locationMeta || place.phone) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#303030]/80">
+                        {locationMeta && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-[#207747]" aria-hidden="true" />
+                            <span>{locationMeta}</span>
+                          </span>
+                        )}
+                        {place.phone && (
+                          <a
+                            href={`tel:${place.phone.replace(/\s+/g, '')}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 font-semibold text-[#17613A] hover:text-[#F47721] tabular-nums"
+                          >
+                            <Phone className="w-3 h-3" aria-hidden="true" />
+                            <span>{place.phone}</span>
+                          </a>
+                        )}
+                      </div>
+                    )}
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <button
@@ -627,6 +958,130 @@ export const AgriMapPage: React.FC = () => {
                   </div>
                 );
               })
+            )}
+          </div>
+
+          {/* Pagination Controls */}
+          {!loadingPlaces && totalPages > 1 && (
+            <div className="mt-3 pt-3 border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-[#F5F8F5] hover:bg-[#E6EFE9] disabled:opacity-45 font-semibold text-[#17613A]"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t('agriMap.prevPage')}</span>
+              </button>
+              <span className="font-semibold text-[#303030]/80 tabular-nums">
+                {t('agriMap.pageOf', { page: safePage, totalPages })}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-[#F5F8F5] hover:bg-[#E6EFE9] disabled:opacity-45 font-semibold text-[#17613A]"
+              >
+                <span>{t('agriMap.nextPage')}</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* Optional Supabase Verified Agricultural Service Contribution */}
+          <div className="mt-3 pt-3 border-t border-[#E5E7EB]">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddForm((v) => !v);
+                  setSvcFeedback(null);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#17613A] hover:text-[#F47721]"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t('agriMap.addVerifiedBtn')}</span>
+              </button>
+              {svcFeedback && (
+                <span className="text-[11px] font-medium text-[#207747]">{svcFeedback}</span>
+              )}
+            </div>
+
+            {showAddForm && (
+              <form
+                onSubmit={handleSaveVerifiedService}
+                className="mt-3 p-3.5 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg space-y-2.5 text-xs"
+              >
+                <div className="font-bold text-[#17613A]">{t('agriMap.addVerifiedTitle')}</div>
+                {!token ? (
+                  <Link
+                    to="/login"
+                    className="inline-block font-semibold text-[#F47721] underline"
+                  >
+                    {t('agriMap.loginToAddVerified')}
+                  </Link>
+                ) : (
+                  <>
+                    <select
+                      value={newSvcCategory}
+                      onChange={(e) => setNewSvcCategory(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white text-[#303030]"
+                    >
+                      {AGRI_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {t(`agriMap.categories.${c.id}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={newSvcName}
+                      onChange={(e) => setNewSvcName(e.target.value)}
+                      placeholder="Center / Mandi / Shop Name *"
+                      className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={newSvcAddress}
+                      onChange={(e) => setNewSvcAddress(e.target.value)}
+                      placeholder="Full Address *"
+                      className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={newSvcVillage}
+                        onChange={(e) => setNewSvcVillage(e.target.value)}
+                        placeholder="Village / Town"
+                        className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={newSvcDistrict}
+                        onChange={(e) => setNewSvcDistrict(e.target.value)}
+                        placeholder="District"
+                        className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={newSvcPhone}
+                      onChange={(e) => setNewSvcPhone(e.target.value)}
+                      placeholder="Phone (optional)"
+                      className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingSvc}
+                      className="w-full py-1.5 bg-[#17613A] hover:bg-[#207747] disabled:opacity-60 text-white font-semibold rounded"
+                    >
+                      {savingSvc ? t('agriMap.savingVerified') : t('agriMap.saveVerifiedBtn')}
+                    </button>
+                  </>
+                )}
+              </form>
             )}
           </div>
         </div>

@@ -174,6 +174,45 @@ export async function fetchWeather(params: {
   } as WeatherReport;
 }
 
+const clientGeocodeCache = new Map<
+  string,
+  { expiresAt: number; data: { latitude: number; longitude: number; locationName: string } }
+>();
+const clientPlacesCache = new Map<
+  string,
+  { expiresAt: number; data: { places: AgriPlaceItem[]; partialWarning?: string } }
+>();
+
+async function fetchJsonWithRetry<T>(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  maxRetries = 2
+): Promise<{ res: Response; data: T }> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(input, init);
+      const data = (await res.json().catch(() => ({}))) as T;
+      if (res.status >= 500 && res.status <= 504 && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        continue;
+      }
+      if (res.status === 429 && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      return { res, data };
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        continue;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Network error while contacting map service.');
+}
+
 export async function geocodeLocation(params: {
   location?: string;
   lat?: number;
@@ -191,13 +230,18 @@ export async function geocodeLocation(params: {
     qs.set('lang', params.lang);
   }
 
-  const res = await fetch(`/api/maps/geocode?${qs.toString()}`);
-  const data = (await res.json().catch(() => ({}))) as {
+  const cacheKey = qs.toString().toLowerCase();
+  const cached = clientGeocodeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const { res, data } = await fetchJsonWithRetry<{
     latitude?: number;
     longitude?: number;
     locationName?: string;
     error?: string;
-  };
+  }>(`/api/maps/geocode?${qs.toString()}`);
 
   if (res.status === 429) {
     throw new Error(
@@ -209,14 +253,19 @@ export async function geocodeLocation(params: {
     throw new Error(data?.error || 'Unable to resolve the requested location.');
   }
 
-  return {
+  const result = {
     latitude: data.latitude,
     longitude: data.longitude,
     locationName: data.locationName || params.location || 'India',
   };
+  clientGeocodeCache.set(cacheKey, {
+    expiresAt: Date.now() + 15 * 60 * 1000,
+    data: result,
+  });
+  return result;
 }
 
-export async function searchNearbyAgriPlaces(payload: {
+export async function searchNearbyAgriPlacesWithMeta(payload: {
   categoryId?: string;
   textQuery?: string;
   textQueries?: string[];
@@ -224,16 +273,25 @@ export async function searchNearbyAgriPlaces(payload: {
   lng: number;
   radiusMeters?: number;
   languageCode?: string;
-}): Promise<AgriPlaceItem[]> {
-  const res = await fetch('/api/maps/places', {
+  bypassCache?: boolean;
+}): Promise<{ places: AgriPlaceItem[]; partialWarning?: string }> {
+  const cacheKey = `${payload.lat.toFixed(3)}:${payload.lng.toFixed(3)}:${Math.round(payload.radiusMeters || 25000)}:${payload.categoryId || (payload.textQueries || [payload.textQuery || '']).join('|').toLowerCase()}:${payload.languageCode || 'en'}`;
+  if (!payload.bypassCache) {
+    const cached = clientPlacesCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+  }
+
+  const { res, data } = await fetchJsonWithRetry<{
+    places?: AgriPlaceItem[];
+    partialWarning?: string;
+    error?: string | { status?: string; message?: string };
+  }>('/api/maps/places', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = (await res.json().catch(() => ({}))) as {
-    places?: AgriPlaceItem[];
-    error?: string | { status?: string; message?: string };
-  };
 
   if (res.status === 429) {
     const errMessage =
@@ -251,7 +309,56 @@ export async function searchNearbyAgriPlaces(payload: {
     throw new Error(errMessage);
   }
 
-  return Array.isArray(data?.places) ? data.places : [];
+  const out = {
+    places: Array.isArray(data?.places) ? data.places : [],
+    partialWarning: typeof data?.partialWarning === 'string' ? data.partialWarning : undefined,
+  };
+  if (!out.partialWarning) {
+    clientPlacesCache.set(cacheKey, {
+      expiresAt: Date.now() + 5 * 60 * 1000,
+      data: out,
+    });
+  }
+  return out;
+}
+
+export async function searchNearbyAgriPlaces(payload: {
+  categoryId?: string;
+  textQuery?: string;
+  textQueries?: string[];
+  lat: number;
+  lng: number;
+  radiusMeters?: number;
+  languageCode?: string;
+}): Promise<AgriPlaceItem[]> {
+  const res = await searchNearbyAgriPlacesWithMeta(payload);
+  return res.places;
+}
+
+export async function createVerifiedAgriService(
+  payload: {
+    category: string;
+    name: string;
+    address: string;
+    village?: string;
+    district?: string;
+    state?: string;
+    phone?: string;
+    latitude: number;
+    longitude: number;
+  },
+  token: string
+): Promise<void> {
+  const res = await fetch('/api/maps/verified-services', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Unable to save verified agricultural service.');
+  }
+  clientPlacesCache.clear();
 }
 
 export async function fetchDirectionsRoute(payload: {
@@ -265,18 +372,17 @@ export async function fetchDirectionsRoute(payload: {
   durationMin: number;
   provider: string;
 }> {
-  const res = await fetch('/api/maps/directions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
+  const { res, data } = await fetchJsonWithRetry<{
     coordinates?: Array<[number, number]>;
     distanceKm?: number;
     durationMin?: number;
     provider?: string;
     error?: string;
-  };
+  }>('/api/maps/directions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }, 1);
   if (!res.ok || !Array.isArray(data.coordinates)) {
     throw new Error(data?.error || 'Unable to calculate driving directions right now.');
   }

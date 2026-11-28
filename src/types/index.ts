@@ -200,6 +200,11 @@ export interface AgriPlaceItem {
   id: string;
   name: string;
   address: string;
+  village?: string | null;
+  district?: string | null;
+  state?: string | null;
+  phone?: string | null;
+  source?: 'osm' | 'supabase';
   latitude: number;
   longitude: number;
   distanceKm?: number | null;

@@ -4,6 +4,17 @@ import 'leaflet/dist/leaflet.css';
 import { useTranslation } from 'react-i18next';
 import type { AgriPlaceItem } from '../types';
 
+function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const earthRadiusKm = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 interface AgriServicesMapProps {
   center: { lat: number; lng: number };
   centerLabel?: string;
@@ -101,6 +112,22 @@ function buildPlacePopupElement(
   addrEl.textContent = place.address;
   wrapper.appendChild(addrEl);
 
+  if (place.village || place.district) {
+    const metaEl = document.createElement('div');
+    metaEl.className = 'text-[11px] text-[#303030]/75';
+    metaEl.textContent = [place.village, place.district].filter(Boolean).join(' · ');
+    wrapper.appendChild(metaEl);
+  }
+
+  if (place.phone) {
+    const phoneLink = document.createElement('a');
+    phoneLink.href = `tel:${place.phone.replace(/\s+/g, '')}`;
+    phoneLink.className =
+      'inline-block text-xs font-semibold text-[#17613A] hover:text-[#F47721] no-underline';
+    phoneLink.textContent = `📞 ${place.phone}`;
+    wrapper.appendChild(phoneLink);
+  }
+
   const actions = document.createElement('div');
   actions.className = 'pt-1.5 flex flex-wrap items-center gap-1.5 border-t border-[#E5E7EB]';
 
@@ -158,6 +185,14 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
 }) => {
   const { t } = useTranslation();
   const resolvedCenterLabel = centerLabel || t('agriMap.defaultCenterLabel');
+
+  const visiblePlaces = React.useMemo(() => {
+    if (!radiusMeters || radiusMeters <= 0) return places;
+    const maxKm = radiusMeters / 1000;
+    return places.filter(
+      (p) => haversineDistanceKm(center.lat, center.lng, p.latitude, p.longitude) <= maxKm
+    );
+  }, [places, center.lat, center.lng, radiusMeters]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -267,7 +302,7 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
       { maxWidth: 260 }
     );
 
-    for (const place of places) {
+    for (const place of visiblePlaces) {
       const isSelected = selectedPlaceId === place.id;
       const icon = createPinIcon({
         fill: isSelected ? '#F47721' : '#207747',
@@ -301,7 +336,7 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
 
       placeMarkersRef.current.set(place.id, marker);
     }
-  }, [center, resolvedCenterLabel, places, selectedPlaceId, radiusMeters, t]);
+  }, [center, resolvedCenterLabel, visiblePlaces, selectedPlaceId, radiusMeters, t]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -332,7 +367,7 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
     }
 
     if (selectedPlaceId) {
-      const target = places.find((p) => p.id === selectedPlaceId);
+      const target = visiblePlaces.find((p) => p.id === selectedPlaceId);
       if (target) {
         const nextZoom = Math.max(map.getZoom(), 14);
         map.setView([target.latitude, target.longitude], nextZoom, { animate: true });
@@ -344,16 +379,26 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
       }
     }
 
-    if (places.length > 0) {
+    if (visiblePlaces.length > 0) {
       const bounds = L.latLngBounds([[center.lat, center.lng]]);
-      for (const p of places) {
+      for (const p of visiblePlaces) {
         bounds.extend([p.latitude, p.longitude]);
       }
       map.fitBounds(bounds, { padding: [44, 44], maxZoom: 14 });
     } else {
-      map.setView([center.lat, center.lng], zoom, { animate: true });
+      const fallbackZoom =
+        radiusMeters && radiusMeters >= 200000
+          ? 7
+          : radiusMeters && radiusMeters >= 100000
+          ? 8
+          : radiusMeters && radiusMeters >= 50000
+          ? 9
+          : radiusMeters && radiusMeters >= 25000
+          ? 11
+          : zoom;
+      map.setView([center.lat, center.lng], fallbackZoom, { animate: true });
     }
-  }, [center, places, selectedPlaceId, zoom, routeCoordinates]);
+  }, [center, visiblePlaces, selectedPlaceId, zoom, radiusMeters, routeCoordinates]);
 
   return (
     <div

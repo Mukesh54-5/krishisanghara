@@ -162,6 +162,9 @@ function applyDefaults(tableName: string, row: AnyRow): AnyRow {
   if (tableName === 'recently_viewed_schemes' && base.viewedAt === undefined) {
     base.viewedAt = now;
   }
+  if (tableName === 'verified_agri_services' && base.isVerified === undefined) {
+    base.isVerified = true;
+  }
   return base;
 }
 
@@ -175,6 +178,7 @@ export function createMockDb(): ReturnType<typeof drizzle<typeof schema>> {
     chat_messages: [],
     contact_messages: [],
     recently_viewed_schemes: [],
+    verified_agri_services: [],
   };
 
   const seqs: Record<string, number> = {
@@ -186,6 +190,7 @@ export function createMockDb(): ReturnType<typeof drizzle<typeof schema>> {
     chat_messages: 1,
     contact_messages: 1,
     recently_viewed_schemes: 1,
+    verified_agri_services: 1,
   };
 
   const mock = {

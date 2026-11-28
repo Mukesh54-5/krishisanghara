@@ -124,6 +124,24 @@ export const recentlyViewedSchemes = pgTable('recently_viewed_schemes', {
   viewedAt: timestamp('viewed_at').defaultNow().notNull(),
 });
 
+export const verifiedAgriServices = pgTable('verified_agri_services', {
+  id: serial('id').primaryKey(),
+  category: text('category').notNull(), // 'mandi' | 'rsk' | 'kvk' | 'seeds' | 'machinery'
+  name: text('name').notNull(),
+  address: text('address').notNull(),
+  village: text('village'),
+  district: text('district'),
+  state: text('state'),
+  phone: text('phone'),
+  latitude: text('latitude').notNull(),
+  longitude: text('longitude').notNull(),
+  isVerified: boolean('is_verified').default(true).notNull(),
+  createdByUserId: integer('created_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(farmerProfiles, {
     fields: [users.id],
