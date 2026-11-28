@@ -26,6 +26,7 @@ import {
   transcribeVoiceAudio,
 } from '../services/api';
 import type { ChatMessageItem, WebsiteSearchResults } from '../types';
+import { AgricultureImage } from './AgricultureImage';
 import { ChatbotIcon } from './ChatbotIcon';
 
 interface BrowserSpeechRecognitionEvent {
@@ -824,14 +825,14 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           key={a.id}
                           className="bg-white border border-[#E5E7EB] rounded-lg p-2.5 flex items-center gap-2.5"
                         >
-                          {a.imageUrl && (
-                            <img
+                          <div className="w-11 h-11 rounded overflow-hidden border border-[#E5E7EB] shrink-0 bg-[#F5F8F5]">
+                            <AgricultureImage
                               src={a.imageUrl}
+                              section={a.section}
                               alt={a.title}
-                              referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded object-cover border border-[#E5E7EB] shrink-0"
+                              className="w-full h-full object-cover"
                             />
-                          )}
+                          </div>
                           <button
                             type="button"
                             onClick={() => navigateToPath(`/agriculture/${a.section}`)}

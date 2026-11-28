@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Soil Information Fallback Illustration">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F5F8F5"/>
+      <stop offset="100%" stop-color="#E6EFE9"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#sky)"/>
+  <!-- Soil Horizons Cross-Section -->
+  <rect x="0" y="180" width="400" height="48" fill="#5C4033"/>
+  <rect x="0" y="228" width="400" height="58" fill="#8D5B4C"/>
+  <rect x="0" y="286" width="400" height="56" fill="#A97458"/>
+  <rect x="0" y="342" width="400" height="58" fill="#4A3728"/>
+  <!-- Surface turf & sprout -->
+  <path d="M0 176 Q100 164 200 176 T400 172 L400 186 L0 186 Z" fill="#207747"/>
+  <path d="M200 176 C200 135 200 112 200 92" stroke="#17613A" stroke-width="7" stroke-linecap="round"/>
+  <path d="M200 132 C168 128 152 104 156 84 C180 86 196 106 200 132 Z" fill="#207747"/>
+  <path d="M200 120 C232 116 248 92 244 72 C220 74 204 94 200 120 Z" fill="#17613A"/>
+  <!-- Roots & pebbles -->
+  <path d="M200 180 C196 215 178 242 162 272 M200 184 C205 220 222 250 238 278 M200 205 C198 238 202 268 198 296" stroke="#D9C3B0" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+  <circle cx="85" cy="255" r="7" fill="#D7CCC8" opacity="0.5"/>
+  <circle cx="315" cy="312" r="9" fill="#D7CCC8" opacity="0.45"/>
+  <circle cx="135" cy="315" r="6" fill="#D7CCC8" opacity="0.45"/>
+  <text x="200" y="376" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" letter-spacing="0.8">KRISHI SANGRAH · SOIL</text>
+</svg>

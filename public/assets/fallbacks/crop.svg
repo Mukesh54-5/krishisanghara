@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Crop Information Fallback Illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F5F8F5"/>
+      <stop offset="100%" stop-color="#E2EFE6"/>
+    </linearGradient>
+    <linearGradient id="field" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#207747"/>
+      <stop offset="100%" stop-color="#17613A"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <circle cx="310" cy="86" r="34" fill="#F47721" opacity="0.22"/>
+  <circle cx="310" cy="86" r="20" fill="#F47721" opacity="0.45"/>
+  <path d="M0 295 Q110 265 215 288 T400 280 L400 400 L0 400 Z" fill="url(#field)" opacity="0.9"/>
+  <path d="M0 328 Q140 302 270 326 T400 318 L400 400 L0 400 Z" fill="#17613A"/>
+  <g stroke="#17613A" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M155 290 C155 230 158 175 162 120"/>
+    <path d="M200 292 C200 225 200 165 200 95"/>
+    <path d="M245 290 C245 230 242 175 238 120"/>
+  </g>
+  <g fill="#207747">
+    <ellipse cx="145" cy="180" rx="16" ry="7" transform="rotate(-35 145 180)"/>
+    <ellipse cx="176" cy="165" rx="16" ry="7" transform="rotate(35 176 165)"/>
+    <ellipse cx="148" cy="145" rx="14" ry="6" transform="rotate(-35 148 145)"/>
+    <ellipse cx="182" cy="152" rx="18" ry="8" transform="rotate(-35 182 152)"/>
+    <ellipse cx="218" cy="136" rx="18" ry="8" transform="rotate(35 218 136)"/>
+    <ellipse cx="184" cy="118" rx="16" ry="7" transform="rotate(-35 184 118)"/>
+    <ellipse cx="216" cy="105" rx="15" ry="7" transform="rotate(35 216 105)"/>
+    <ellipse cx="224" cy="180" rx="16" ry="7" transform="rotate(-35 224 180)"/>
+    <ellipse cx="255" cy="165" rx="16" ry="7" transform="rotate(35 255 165)"/>
+  </g>
+  <text x="200" y="366" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" letter-spacing="0.8">KRISHI SANGRAH · CROPS</text>
+</svg>

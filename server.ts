@@ -4230,6 +4230,7 @@ async function startServer() {
     const mimeType = getMimeTypeForAsset(decodedRel);
     const searchRoots = [
       path.resolve(__dirname, 'src/assets/images'),
+      path.resolve(__dirname, 'public/src/assets/images'),
       path.resolve(__dirname, 'dist/src/assets/images'),
     ];
 

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Inorganic Farming Fallback Illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F5F8F5"/>
+      <stop offset="100%" stop-color="#E4EFE8"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <g fill="none" stroke="#17613A" stroke-width="6" stroke-linejoin="round">
+    <path d="M168 100 H232 M180 100 V155 L132 248 A16 16 0 0 0 146 272 H254 A16 16 0 0 0 268 248 L220 155 V100" fill="#FFFFFF"/>
+  </g>
+  <path d="M148 220 H252 L262 248 A12 12 0 0 1 251 264 H149 A12 12 0 0 1 138 248 Z" fill="#207747" opacity="0.85"/>
+  <circle cx="178" cy="242" r="6" fill="#FFFFFF"/>
+  <circle cx="205" cy="235" r="5" fill="#F47721"/>
+  <circle cx="226" cy="246" r="6" fill="#FFFFFF"/>
+  <rect x="0" y="328" width="400" height="72" fill="#17613A"/>
+  <text x="200" y="370" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" letter-spacing="0.8">KRISHI SANGRAH · NUTRIENTS</text>
+</svg>

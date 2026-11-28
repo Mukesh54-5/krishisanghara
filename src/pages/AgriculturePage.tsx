@@ -9,6 +9,7 @@ import {
 import { fetchAgricultureItems } from '../services/api';
 import { tEnum } from '../translations/i18n';
 import { balanceDetailColumns } from '../utils/agricultureDetailsLayout';
+import { AgricultureImage } from '../components/AgricultureImage';
 import type { AgricultureItem } from '../types';
 
 const SECTIONS = [
@@ -72,10 +73,6 @@ const AgricultureCard: React.FC<{
   FallbackIcon: React.ComponentType<{ className?: string }>;
 }> = ({ item, FallbackIcon }) => {
   const cardRef = useRef<HTMLElement | null>(null);
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => {
-    setImgFailed(false);
-  }, [item.imageUrl]);
   const { left, right } = useMemo(() => balanceDetailColumns(item.details), [item.details]);
 
   const textsToTranslate = useMemo(() => {
@@ -97,23 +94,14 @@ const AgricultureCard: React.FC<{
         {/* Top Row: Padded Square Photo beside Title & Summary */}
         <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5">
           <div className="w-full sm:w-40 md:w-44 aspect-square shrink-0 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg overflow-hidden">
-            {item.imageUrl && !imgFailed ? (
-              <img
-                src={item.imageUrl}
-                alt={tr(item.title)}
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#F5F8F5] to-[#E6EFE9]">
-                <FallbackIcon className="w-8 h-8 text-[#17613A] mb-2" aria-hidden="true" />
-                <span className="text-xs font-bold text-[#17613A] leading-snug">
-                  {tr(item.title)}
-                </span>
-              </div>
-            )}
+            <AgricultureImage
+              src={item.imageUrl}
+              section={item.section}
+              alt={tr(item.title)}
+              FallbackIcon={FallbackIcon}
+              fallbackTitle={tr(item.title)}
+              className="w-full h-full object-cover"
+            />
           </div>
 
           <div className="min-w-0 flex-1">
