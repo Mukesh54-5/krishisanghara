@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { AuthActionError, useAuth } from '../context/AuthContext';
 import { TranslatedText } from '../context/DynamicTranslationContext';
 
 function getSafeRedirect(raw: string | null): string {
@@ -14,7 +14,14 @@ function getSafeRedirect(raw: string | null): string {
 
 export const LoginPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user, loading, loginWithEmail, loginWithGoogle } = useAuth();
+  const {
+    user,
+    loading,
+    loginWithEmail,
+    loginWithGoogle,
+    requestPasswordReset,
+    resendVerification,
+  } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -28,6 +35,8 @@ export const LoginPage: React.FC = () => {
   const [forgotMode, setForgotMode] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,6 +51,8 @@ export const LoginPage: React.FC = () => {
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setForgotMsg(null);
+    setUnverifiedEmail(null);
     if (!email.trim() || !password) {
       setError(t('auth.missingCredsError'));
       return;
@@ -51,18 +62,37 @@ export const LoginPage: React.FC = () => {
       await loginWithEmail(email, password);
       navigate(redirectTarget, { replace: true });
     } catch (err) {
+      if (err instanceof AuthActionError && err.needsEmailVerification) {
+        setUnverifiedEmail(err.email || email.trim());
+      }
       setError(err instanceof Error ? err.message : t('auth.loginFailed'));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleResendVerification = async () => {
+    if (!unverifiedEmail) return;
+    setResendingVerification(true);
+    setError(null);
+    try {
+      const msg = await resendVerification(unverifiedEmail);
+      setForgotMsg(msg);
+      setUnverifiedEmail(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setError(null);
+    setForgotMsg(null);
+    setUnverifiedEmail(null);
     setSubmitting(true);
     try {
-      await loginWithGoogle();
-      navigate(redirectTarget, { replace: true });
+      await loginWithGoogle(redirectTarget);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.googleFailed'));
     } finally {
@@ -75,14 +105,8 @@ export const LoginPage: React.FC = () => {
     setError(null);
     setForgotMsg(null);
     try {
-      const res = await fetch('/api/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: forgotEmail }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || t('auth.recoveryFailed'));
-      setForgotMsg(data.message || t('auth.recoverySent'));
+      const msg = await requestPasswordReset(forgotEmail);
+      setForgotMsg(msg || t('auth.recoverySent'));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.recoveryFailed'));
     }
@@ -120,8 +144,20 @@ export const LoginPage: React.FC = () => {
         )}
 
         {error && (
-          <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3">
-            <TranslatedText text={error} />
+          <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3 space-y-2">
+            <div>
+              <TranslatedText text={error} />
+            </div>
+            {unverifiedEmail && (
+              <button
+                type="button"
+                disabled={resendingVerification}
+                onClick={handleResendVerification}
+                className="font-semibold text-[#17613A] underline hover:text-[#207747] disabled:opacity-60"
+              >
+                {resendingVerification ? 'Sending verification email...' : 'Resend verification email'}
+              </button>
+            )}
           </div>
         )}
 

@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -23,6 +22,16 @@ import {
   verifiedAgriServices,
 } from './src/db/schema.ts';
 import { ensureSeeded } from './src/db/seed.ts';
+import { ensureFarmerProfile, syncSupabaseAuthUser } from './src/db/users.ts';
+import {
+  findSupabaseAuthUserByEmail,
+  getSupabaseAdmin,
+  getSupabasePublicConfig,
+  resendSupabaseSignupConfirmation,
+  sendSupabasePasswordReset,
+  signInSupabaseWithPassword,
+  signUpSupabaseUser,
+} from './src/lib/supabaseAdmin.ts';
 import {
   getMimeTypeForAsset,
   readPackedAsset,
@@ -30,12 +39,12 @@ import {
 } from './src/utils/assetPack.ts';
 import {
   type AuthRequest,
-  clearSessionCookie,
-  createSessionToken,
+  clearSessionCookies,
   optionalAuth,
   requireAdmin,
   requireAuth,
-  setSessionCookie,
+  resolveAndRefreshAuth,
+  setSessionCookies,
 } from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -349,12 +358,27 @@ function evaluateSchemeEligibility(
   };
 }
 
+function getRequestOrigin(req: express.Request): string {
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto =
+    typeof protoHeader === 'string' && protoHeader.trim()
+      ? protoHeader.split(',')[0].trim()
+      : req.protocol || 'http';
+  const host = req.get('host') || `localhost:${process.env.PORT || 3000}`;
+  return `${proto}://${host}`;
+}
+
 // Health check
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
-// Auth: Register with Email/Mobile/Password
+// Public Supabase browser config (never returns service role key)
+app.get('/api/auth/config', (_req, res) => {
+  res.json(getSupabasePublicConfig());
+});
+
+// Auth: Register with Email/Mobile/Password via Supabase Auth
 app.post('/api/register', async (req, res) => {
   try {
     await ensureSeeded().catch((seedErr) => {
@@ -396,34 +420,54 @@ app.post('/api/register', async (req, res) => {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
-    const uid = `local_${crypto.randomUUID()}`;
+    const origin = getRequestOrigin(req);
+    const sbSignUp = await signUpSupabaseUser({
+      email: normalizedEmail,
+      password,
+      fullName: fullName.trim(),
+      mobileNumber: trimmedMobile,
+      emailRedirectTo: `${origin}/auth/callback`,
+    });
 
-    const [createdUser] = await db
-      .insert(users)
-      .values({
-        uid,
-        email: normalizedEmail,
-        fullName: fullName.trim(),
-        mobileNumber: trimmedMobile,
-        passwordHash,
-        role: 'farmer',
-      })
-      .returning();
+    if (!sbSignUp.ok || !sbSignUp.user) {
+      const msg = (sbSignUp.errorMessage || '').toLowerCase();
+      if (
+        sbSignUp.errorCode === 'user_already_exists' ||
+        msg.includes('already registered') ||
+        msg.includes('already exists')
+      ) {
+        return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
+      return res.status(sbSignUp.status >= 400 && sbSignUp.status < 600 ? sbSignUp.status : 400).json({
+        error: sbSignUp.errorMessage || 'Registration failed.',
+      });
+    }
 
-    const [createdProfile] = await db
-      .insert(farmerProfiles)
-      .values({
-        userId: createdUser.id,
-        fullName: createdUser.fullName,
-      })
-      .returning();
+    const createdUser = await syncSupabaseAuthUser({
+      uid: sbSignUp.user.id,
+      email: normalizedEmail,
+      fullName: fullName.trim(),
+      mobileNumber: trimmedMobile,
+    });
+    const createdProfile = await ensureFarmerProfile(createdUser.id, createdUser.fullName);
 
-    const token = createSessionToken(createdUser.uid, createdUser.email);
-    setSessionCookie(req, res, token);
+    if (sbSignUp.session?.accessToken) {
+      setSessionCookies(
+        req,
+        res,
+        sbSignUp.session.accessToken,
+        sbSignUp.session.refreshToken
+      );
+    }
 
     res.status(201).json({
-      token,
+      token: sbSignUp.session?.accessToken ?? null,
+      refreshToken: sbSignUp.session?.refreshToken ?? null,
+      needsEmailVerification: Boolean(sbSignUp.needsEmailVerification || !sbSignUp.session),
+      message:
+        sbSignUp.needsEmailVerification || !sbSignUp.session
+          ? 'Registration successful! Please check your email inbox and click the verification link before signing in.'
+          : undefined,
       user: {
         id: createdUser.id,
         uid: createdUser.uid,
@@ -447,7 +491,7 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-// Auth: Login with Email & Password
+// Auth: Login with Email & Password via Supabase Auth (with transparent legacy bcrypt migration)
 app.post('/api/login', async (req, res) => {
   try {
     await ensureSeeded().catch((seedErr) => {
@@ -459,35 +503,103 @@ app.post('/api/login', async (req, res) => {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    const found = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, normalizedEmail))
-      .limit(1);
+    const rawPassword = String(password);
 
-    if (found.length === 0 || !found[0].passwordHash) {
-      return res.status(401).json({
-        error: 'Invalid email or password. If you registered with Google, please use Google Sign-In.',
+    let authResult = await signInSupabaseWithPassword(normalizedEmail, rawPassword);
+
+    // Check unverified email error explicitly
+    if (
+      !authResult.ok &&
+      (authResult.errorCode === 'email_not_confirmed' ||
+        (authResult.errorMessage || '').toLowerCase().includes('email not confirmed'))
+    ) {
+      return res.status(403).json({
+        error:
+          'Please verify your email address using the confirmation link sent to your inbox before signing in.',
+        needsEmailVerification: true,
+        email: normalizedEmail,
       });
     }
 
-    const valid = await bcrypt.compare(String(password), found[0].passwordHash);
-    if (!valid) {
+    // Transparently migrate existing bcrypt accounts in public.users into Supabase Auth on valid password
+    if (!authResult.ok) {
+      const found = await db
+        .select()
+        .from(users)
+        .where(eq(users.email, normalizedEmail))
+        .limit(1);
+
+      if (found.length > 0 && found[0].passwordHash) {
+        const legacyValid = await bcrypt.compare(rawPassword, found[0].passwordHash);
+        if (legacyValid) {
+          const admin = getSupabaseAdmin();
+          if (admin) {
+            let sbUser = await findSupabaseAuthUserByEmail(normalizedEmail);
+            if (!sbUser) {
+              const { data: createdData } = await admin.auth.admin.createUser({
+                email: normalizedEmail,
+                password: rawPassword,
+                email_confirm: true,
+                user_metadata: {
+                  full_name: found[0].fullName,
+                  mobile_number: found[0].mobileNumber || undefined,
+                },
+              });
+              sbUser = createdData?.user ?? null;
+            } else {
+              const { data: updatedData } = await admin.auth.admin.updateUserById(sbUser.id, {
+                password: rawPassword,
+                email_confirm: true,
+              });
+              sbUser = updatedData?.user ?? sbUser;
+            }
+
+            if (sbUser) {
+              await db
+                .update(users)
+                .set({ uid: sbUser.id })
+                .where(eq(users.id, found[0].id));
+              authResult = await signInSupabaseWithPassword(normalizedEmail, rawPassword);
+            }
+          }
+        }
+      } else if (found.length > 0 && !found[0].passwordHash && authResult.status === 400) {
+        return res.status(401).json({
+          error:
+            'Invalid email or password. If you registered with Google, please use Continue with Google.',
+        });
+      }
+    }
+
+    if (!authResult.ok || !authResult.session || !authResult.user) {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    const userRecord = found[0];
-    const token = createSessionToken(userRecord.uid, userRecord.email);
-    setSessionCookie(req, res, token);
+    const metadata = (authResult.user.user_metadata || {}) as Record<string, unknown>;
+    const userRecord = await syncSupabaseAuthUser({
+      uid: authResult.user.id,
+      email: normalizedEmail,
+      fullName:
+        typeof metadata.full_name === 'string'
+          ? metadata.full_name
+          : typeof metadata.name === 'string'
+          ? metadata.name
+          : undefined,
+      mobileNumber:
+        typeof metadata.mobile_number === 'string' ? metadata.mobile_number : undefined,
+    });
+    const profile = await ensureFarmerProfile(userRecord.id, userRecord.fullName);
 
-    const profiles = await db
-      .select()
-      .from(farmerProfiles)
-      .where(eq(farmerProfiles.userId, userRecord.id))
-      .limit(1);
+    setSessionCookies(
+      req,
+      res,
+      authResult.session.accessToken,
+      authResult.session.refreshToken
+    );
 
     res.json({
-      token,
+      token: authResult.session.accessToken,
+      refreshToken: authResult.session.refreshToken,
       user: {
         id: userRecord.id,
         uid: userRecord.uid,
@@ -496,7 +608,7 @@ app.post('/api/login', async (req, res) => {
         mobileNumber: userRecord.mobileNumber,
         role: userRecord.role,
       },
-      profile: profiles[0] ?? null,
+      profile,
     });
   } catch (error) {
     console.error('Login error:', error);
@@ -507,40 +619,73 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// Auth: Forgot password
+// Auth: Forgot password via Supabase Auth recovery email
 app.post('/api/forgot-password', async (req, res) => {
   try {
-    await ensureSeeded();
+    await ensureSeeded().catch(() => {});
     const { email } = req.body ?? {};
-    if (!email || typeof email !== 'string') {
+    if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: 'Please provide your registered email address.' });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const redirectTo = `${getRequestOrigin(req)}/auth/callback?type=recovery`;
+    const result = await sendSupabasePasswordReset(normalizedEmail, redirectTo);
+    if (!result.ok && result.errorMessage?.toLowerCase().includes('rate limit')) {
+      return res.status(429).json({
+        error: 'Too many password reset requests. Please wait a moment and try again.',
+      });
     }
     res.json({
       message:
-        'If an account matches that email address, password recovery instructions have been recorded. For Google Sign-In accounts, manage your password via your Google Account.',
+        'If an account matches that email address, a password reset link has been sent to your inbox. For Google Sign-In accounts, you can also sign in directly with Google.',
     });
   } catch (error) {
     console.error('Forgot password error:', error);
-    res.status(500).json({ error: 'Unable to process request right now.' });
+    res.status(500).json({ error: 'Unable to process password reset request right now.' });
   }
 });
 
-// Auth: Restore session from HttpOnly cookie
-app.get('/api/auth/session', requireAuth, async (req: AuthRequest, res) => {
+// Auth: Resend email verification link
+app.post('/api/auth/resend-verification', async (req, res) => {
   try {
-    await ensureSeeded();
-    const dbUser = req.dbUser!;
-    const profiles = await db
-      .select()
-      .from(farmerProfiles)
-      .where(eq(farmerProfiles.userId, dbUser.id))
-      .limit(1);
-
-    const token = createSessionToken(dbUser.uid, dbUser.email);
+    const { email } = req.body ?? {};
+    if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please provide a valid email address.' });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const result = await resendSupabaseSignupConfirmation(
+      normalizedEmail,
+      `${getRequestOrigin(req)}/auth/callback`
+    );
+    if (!result.ok) {
+      return res.status(400).json({
+        error: result.errorMessage || 'Unable to resend verification email right now.',
+      });
+    }
     res.json({
-      token,
-      user: dbUser,
-      profile: profiles[0] ?? null,
+      message:
+        'Verification email sent! Please check your inbox and spam folder for the confirmation link.',
+    });
+  } catch (error) {
+    console.error('Resend verification error:', error);
+    res.status(500).json({ error: 'Unable to resend verification email right now.' });
+  }
+});
+
+// Auth: Restore / refresh session from HttpOnly cookies or Bearer JWT
+app.get('/api/auth/session', async (req, res) => {
+  try {
+    await ensureSeeded().catch(() => {});
+    const resolved = await resolveAndRefreshAuth(req, res);
+    if (!resolved) {
+      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    }
+    const profile = await ensureFarmerProfile(resolved.dbUser.id, resolved.dbUser.fullName);
+    res.json({
+      token: resolved.accessToken,
+      refreshToken: resolved.refreshToken ?? null,
+      user: resolved.dbUser,
+      profile,
     });
   } catch (error) {
     console.error('Session restore error:', error);
@@ -550,36 +695,26 @@ app.get('/api/auth/session', requireAuth, async (req: AuthRequest, res) => {
 
 // Auth: Logout
 app.post('/api/logout', (req, res) => {
-  clearSessionCookie(req, res);
+  clearSessionCookies(req, res);
   res.json({ ok: true });
 });
 
-// Auth: Sync Firebase Google Sign-In user with PostgreSQL
-app.post('/api/auth/firebase-sync', requireAuth, async (req: AuthRequest, res) => {
+// Auth: Sync verified Supabase Auth user (Google OAuth / email link) with PostgreSQL & HttpOnly cookies
+app.post('/api/auth/sync', requireAuth, async (req: AuthRequest, res) => {
   try {
-    await ensureSeeded();
+    await ensureSeeded().catch(() => {});
     const dbUser = req.dbUser!;
-    const profiles = await db
-      .select()
-      .from(farmerProfiles)
-      .where(eq(farmerProfiles.userId, dbUser.id))
-      .limit(1);
+    const refreshToken =
+      typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : undefined;
 
-    let profile = profiles[0];
-    if (!profile) {
-      const [inserted] = await db
-        .insert(farmerProfiles)
-        .values({
-          userId: dbUser.id,
-          fullName: dbUser.fullName,
-        })
-        .returning();
-      profile = inserted;
+    if (req.accessToken) {
+      setSessionCookies(req, res, req.accessToken, refreshToken);
     }
 
+    const profile = await ensureFarmerProfile(dbUser.id, dbUser.fullName);
     res.json({ user: dbUser, profile });
   } catch (error) {
-    console.error('Firebase sync error:', error);
+    console.error('Supabase sync error:', error);
     res.status(500).json({ error: 'Failed to synchronize account profile.' });
   }
 });

@@ -14,7 +14,7 @@ function getSafeRedirect(raw: string | null): string {
 
 export const RegisterPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user, loading, registerWithEmail, loginWithGoogle } = useAuth();
+  const { user, loading, registerWithEmail, loginWithGoogle, resendVerification } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -28,6 +28,8 @@ export const RegisterPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [verificationMsg, setVerificationMsg] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -40,6 +42,7 @@ export const RegisterPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setVerificationMsg(null);
 
     if (fullName.trim().length < 2) {
       setError(t('auth.nameLengthError'));
@@ -61,14 +64,21 @@ export const RegisterPage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      await registerWithEmail({
+      const res = await registerWithEmail({
         fullName,
         email,
         mobileNumber,
         password,
         confirmPassword,
       });
-      navigate(redirectTarget, { replace: true });
+      if (res.needsEmailVerification) {
+        setVerificationMsg(
+          res.message ||
+            'Account created! Please check your email inbox and click the verification link before signing in.'
+        );
+      } else {
+        navigate(redirectTarget, { replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.registerFailed'));
     } finally {
@@ -76,12 +86,26 @@ export const RegisterPage: React.FC = () => {
     }
   };
 
+  const handleResendVerification = async () => {
+    if (!email.trim()) return;
+    setResendingVerification(true);
+    setError(null);
+    try {
+      const msg = await resendVerification(email.trim());
+      setVerificationMsg(msg);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const handleGoogleSignUp = async () => {
     setError(null);
+    setVerificationMsg(null);
     setSubmitting(true);
     try {
-      await loginWithGoogle();
-      navigate(redirectTarget, { replace: true });
+      await loginWithGoogle(redirectTarget);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.googleFailed'));
     } finally {
@@ -109,6 +133,27 @@ export const RegisterPage: React.FC = () => {
         {error && (
           <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3">
             <TranslatedText text={error} />
+          </div>
+        )}
+
+        {verificationMsg && (
+          <div className="mt-4 bg-[#F5F8F5] border border-[#207747]/40 text-[#17613A] text-xs rounded p-3 space-y-2">
+            <div>
+              <TranslatedText text={verificationMsg} />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resendingVerification}
+                onClick={handleResendVerification}
+                className="font-semibold text-[#F47721] underline disabled:opacity-60"
+              >
+                {resendingVerification ? 'Sending...' : 'Resend verification email'}
+              </button>
+              <Link to={loginLink} className="font-bold text-[#17613A] underline">
+                {t('auth.loginHere')}
+              </Link>
+            </div>
           </div>
         )}
 

@@ -1,10 +1,9 @@
-import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { eq } from 'drizzle-orm';
-import { adminAuth, sessionSigningKey } from '../lib/firebase-admin.ts';
-import { db } from '../db/index.ts';
-import { users } from '../db/schema.ts';
-import { getOrCreateFirebaseUser } from '../db/users.ts';
+import {
+  refreshSupabaseSession,
+  verifySupabaseAccessToken,
+} from '../lib/supabaseAdmin.ts';
+import { syncSupabaseAuthUser } from '../db/users.ts';
 
 export interface AuthenticatedDbUser {
   id: number;
@@ -17,95 +16,12 @@ export interface AuthenticatedDbUser {
 
 export interface AuthRequest extends Request {
   dbUser?: AuthenticatedDbUser;
-}
-
-interface SessionPayload {
-  uid: string;
-  email: string;
-  exp: number;
-}
-
-export function createSessionToken(uid: string, email: string): string {
-  const payload: SessionPayload = {
-    uid,
-    email,
-    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-  };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', sessionSigningKey)
-    .update(encoded)
-    .digest('base64url');
-  return `local.${encoded}.${sig}`;
-}
-
-function verifyLocalSessionToken(token: string): SessionPayload | null {
-  if (!token.startsWith('local.')) return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [, encoded, sig] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', sessionSigningKey)
-    .update(encoded)
-    .digest('base64url');
-  if (
-    sig.length !== expectedSig.length ||
-    !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))
-  ) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(
-      Buffer.from(encoded, 'base64url').toString('utf8')
-    ) as SessionPayload;
-    if (!parsed.uid || !parsed.email || parsed.exp < Date.now()) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-async function resolveUserFromToken(
-  token: string
-): Promise<AuthenticatedDbUser | null> {
-  if (token.startsWith('local.')) {
-    const payload = verifyLocalSessionToken(token);
-    if (!payload) return null;
-    const rows = await db
-      .select({
-        id: users.id,
-        uid: users.uid,
-        email: users.email,
-        fullName: users.fullName,
-        mobileNumber: users.mobileNumber,
-        role: users.role,
-      })
-      .from(users)
-      .where(eq(users.uid, payload.uid))
-      .limit(1);
-    return rows[0] ?? null;
-  }
-
-  const decoded = await adminAuth.verifyIdToken(token);
-  const email = decoded.email || `${decoded.uid}@farmer.local`;
-  const userRecord = await getOrCreateFirebaseUser(
-    decoded.uid,
-    email,
-    decoded.name || undefined
-  );
-  return {
-    id: userRecord.id,
-    uid: userRecord.uid,
-    email: userRecord.email,
-    fullName: userRecord.fullName,
-    mobileNumber: userRecord.mobileNumber,
-    role: userRecord.role,
-  };
+  accessToken?: string;
+  refreshToken?: string;
 }
 
 export const SESSION_COOKIE_NAME = 'km_session';
+export const REFRESH_COOKIE_NAME = 'km_refresh';
 
 function parseCookies(cookieHeader?: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -133,10 +49,14 @@ function isHttpsRequest(req: Request): boolean {
   return req.secure;
 }
 
-export function setSessionCookie(req: Request, res: Response, token: string): void {
-  const maxAgeSeconds = 7 * 24 * 60 * 60;
+function formatCookie(
+  req: Request,
+  name: string,
+  value: string,
+  maxAgeSeconds: number
+): string {
   const attrs = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     `Max-Age=${maxAgeSeconds}`,
     'HttpOnly',
@@ -146,22 +66,29 @@ export function setSessionCookie(req: Request, res: Response, token: string): vo
   } else {
     attrs.push('SameSite=Lax');
   }
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  return attrs.join('; ');
 }
 
-export function clearSessionCookie(req: Request, res: Response): void {
-  const attrs = [
-    `${SESSION_COOKIE_NAME}=`,
-    'Path=/',
-    'Max-Age=0',
-    'HttpOnly',
-  ];
-  if (isHttpsRequest(req)) {
-    attrs.push('Secure', 'SameSite=None', 'Partitioned');
-  } else {
-    attrs.push('SameSite=Lax');
+export function setSessionCookies(
+  req: Request,
+  res: Response,
+  accessToken: string,
+  refreshToken?: string
+): void {
+  const accessMaxAge = 7 * 24 * 60 * 60;
+  const refreshMaxAge = 30 * 24 * 60 * 60;
+  const cookies = [formatCookie(req, SESSION_COOKIE_NAME, accessToken, accessMaxAge)];
+  if (refreshToken) {
+    cookies.push(formatCookie(req, REFRESH_COOKIE_NAME, refreshToken, refreshMaxAge));
   }
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  res.setHeader('Set-Cookie', cookies);
+}
+
+export function clearSessionCookies(req: Request, res: Response): void {
+  res.setHeader('Set-Cookie', [
+    formatCookie(req, SESSION_COOKIE_NAME, '', 0),
+    formatCookie(req, REFRESH_COOKIE_NAME, '', 0),
+  ]);
 }
 
 function isSameOriginStateChange(req: Request): boolean {
@@ -184,18 +111,101 @@ function isSameOriginStateChange(req: Request): boolean {
   return false;
 }
 
-function extractAuthToken(req: Request): { token: string | null; viaCookie: boolean } {
+export function extractAuthTokens(req: Request): {
+  token: string | null;
+  refreshToken: string | null;
+  viaCookie: boolean;
+} {
+  const cookies = parseCookies(req.headers.cookie);
+  const refreshToken = cookies[REFRESH_COOKIE_NAME] || null;
+
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice('Bearer '.length).trim();
-    if (token) return { token, viaCookie: false };
+    if (token) return { token, refreshToken, viaCookie: false };
   }
-  const cookies = parseCookies(req.headers.cookie);
+
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   if (cookieToken) {
-    return { token: cookieToken, viaCookie: true };
+    return { token: cookieToken, refreshToken, viaCookie: true };
   }
-  return { token: null, viaCookie: false };
+
+  return { token: null, refreshToken, viaCookie: false };
+}
+
+async function resolveUserFromSupabaseJwt(
+  accessToken: string
+): Promise<AuthenticatedDbUser | null> {
+  const sbUser = await verifySupabaseAccessToken(accessToken);
+  if (!sbUser) return null;
+
+  const metadata = (sbUser.user_metadata || {}) as Record<string, unknown>;
+  const fullName =
+    (typeof metadata.full_name === 'string' && metadata.full_name) ||
+    (typeof metadata.name === 'string' && metadata.name) ||
+    undefined;
+  const mobileNumber =
+    typeof metadata.mobile_number === 'string' ? metadata.mobile_number : undefined;
+  const email = sbUser.email || `${sbUser.id}@farmer.local`;
+
+  const userRecord = await syncSupabaseAuthUser({
+    uid: sbUser.id,
+    email,
+    fullName,
+    mobileNumber,
+  });
+
+  return {
+    id: userRecord.id,
+    uid: userRecord.uid,
+    email: userRecord.email,
+    fullName: userRecord.fullName,
+    mobileNumber: userRecord.mobileNumber,
+    role: userRecord.role,
+  };
+}
+
+export async function resolveAndRefreshAuth(
+  req: Request,
+  res: Response
+): Promise<{
+  dbUser: AuthenticatedDbUser;
+  accessToken: string;
+  refreshToken?: string;
+} | null> {
+  const { token, refreshToken, viaCookie } = extractAuthTokens(req);
+  if (viaCookie && !isSameOriginStateChange(req)) {
+    return null;
+  }
+
+  if (token) {
+    const dbUser = await resolveUserFromSupabaseJwt(token);
+    if (dbUser) {
+      return { dbUser, accessToken: token, refreshToken: refreshToken || undefined };
+    }
+  }
+
+  if (refreshToken) {
+    const refreshed = await refreshSupabaseSession(refreshToken);
+    if (refreshed.ok && refreshed.session) {
+      const dbUser = await resolveUserFromSupabaseJwt(refreshed.session.accessToken);
+      if (dbUser) {
+        setSessionCookies(
+          req,
+          res,
+          refreshed.session.accessToken,
+          refreshed.session.refreshToken
+        );
+        return {
+          dbUser,
+          accessToken: refreshed.session.accessToken,
+          refreshToken: refreshed.session.refreshToken,
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 export const requireAuth = async (
@@ -203,22 +213,47 @@ export const requireAuth = async (
   res: Response,
   next: NextFunction
 ) => {
-  const { token, viaCookie } = extractAuthToken(req);
-  if (!token) {
+  const { token, refreshToken, viaCookie } = extractAuthTokens(req);
+  if (!token && !refreshToken) {
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
   if (viaCookie && !isSameOriginStateChange(req)) {
     return res.status(403).json({ error: 'Cross-origin state-changing request rejected.' });
   }
   try {
-    const dbUser = await resolveUserFromToken(token);
-    if (!dbUser) {
-      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    if (token) {
+      const dbUser = await resolveUserFromSupabaseJwt(token);
+      if (dbUser) {
+        req.dbUser = dbUser;
+        req.accessToken = token;
+        req.refreshToken = refreshToken || undefined;
+        return next();
+      }
     }
-    req.dbUser = dbUser;
-    next();
+
+    // Attempt transparent refresh ONLY when the caller relied on HttpOnly cookies
+    if (viaCookie && refreshToken) {
+      const refreshed = await refreshSupabaseSession(refreshToken);
+      if (refreshed.ok && refreshed.session) {
+        const dbUser = await resolveUserFromSupabaseJwt(refreshed.session.accessToken);
+        if (dbUser) {
+          setSessionCookies(
+            req,
+            res,
+            refreshed.session.accessToken,
+            refreshed.session.refreshToken
+          );
+          req.dbUser = dbUser;
+          req.accessToken = refreshed.session.accessToken;
+          req.refreshToken = refreshed.session.refreshToken;
+          return next();
+        }
+      }
+    }
+
+    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
   } catch (error) {
-    console.error('Auth verification failed:', error);
+    console.error('Supabase auth verification failed:', error);
     return res.status(401).json({ error: 'Invalid authentication token.' });
   }
 };
@@ -228,12 +263,13 @@ export const optionalAuth = async (
   _res: Response,
   next: NextFunction
 ) => {
-  const { token, viaCookie } = extractAuthToken(req);
+  const { token, viaCookie } = extractAuthTokens(req);
   if (token && (!viaCookie || isSameOriginStateChange(req))) {
     try {
-      const dbUser = await resolveUserFromToken(token);
+      const dbUser = await resolveUserFromSupabaseJwt(token);
       if (dbUser) {
         req.dbUser = dbUser;
+        req.accessToken = token;
       }
     } catch {
       // Proceed anonymously if optional token is invalid

@@ -1,5 +1,5 @@
--- Krishi Sangrah / Krishi Mitra PostgreSQL Schema for Supabase
--- Run this once in your Supabase Dashboard -> SQL Editor.
+-- Krishi Sangrah / Krishi Mitra PostgreSQL Schema & RLS Policies for Supabase
+-- Run this in your Supabase Dashboard -> SQL Editor.
 
 CREATE TABLE IF NOT EXISTS public.users (
   id SERIAL PRIMARY KEY,
@@ -98,7 +98,23 @@ CREATE TABLE IF NOT EXISTS public.recently_viewed_schemes (
   viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Enable Row Level Security (server accesses via SUPABASE_SERVICE_ROLE_KEY)
+CREATE TABLE IF NOT EXISTS public.verified_agri_services (
+  id SERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  name TEXT NOT NULL,
+  address TEXT NOT NULL,
+  village TEXT,
+  district TEXT,
+  state TEXT,
+  phone TEXT,
+  latitude TEXT NOT NULL,
+  longitude TEXT NOT NULL,
+  is_verified BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by_user_id INTEGER REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Enable Row Level Security across all tables
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.farmer_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.schemes ENABLE ROW LEVEL SECURITY;
@@ -107,8 +123,114 @@ ALTER TABLE public.chat_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contact_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.recently_viewed_schemes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.verified_agri_services ENABLE ROW LEVEL SECURITY;
 
--- Grant schema, table, and sequence privileges to service_role (required for sb_secret_ keys / custom table ownership)
+-- Public read access for informational datasets
+DROP POLICY IF EXISTS schemes_public_read ON public.schemes;
+CREATE POLICY schemes_public_read
+  ON public.schemes FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS agriculture_items_public_read ON public.agriculture_items;
+CREATE POLICY agriculture_items_public_read
+  ON public.agriculture_items FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS verified_agri_services_public_read ON public.verified_agri_services;
+CREATE POLICY verified_agri_services_public_read
+  ON public.verified_agri_services FOR SELECT
+  TO anon, authenticated
+  USING (is_verified = true);
+
+-- Authenticated user-scoped RLS policies tied to Supabase Auth (auth.uid())
+DROP POLICY IF EXISTS users_select_own ON public.users;
+CREATE POLICY users_select_own
+  ON public.users FOR SELECT
+  TO authenticated
+  USING (uid = auth.uid()::text);
+
+DROP POLICY IF EXISTS users_update_own ON public.users;
+CREATE POLICY users_update_own
+  ON public.users FOR UPDATE
+  TO authenticated
+  USING (uid = auth.uid()::text)
+  WITH CHECK (uid = auth.uid()::text);
+
+DROP POLICY IF EXISTS farmer_profiles_all_own ON public.farmer_profiles;
+CREATE POLICY farmer_profiles_all_own
+  ON public.farmer_profiles FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = farmer_profiles.user_id AND u.uid = auth.uid()::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = farmer_profiles.user_id AND u.uid = auth.uid()::text
+    )
+  );
+
+DROP POLICY IF EXISTS chat_conversations_all_own ON public.chat_conversations;
+CREATE POLICY chat_conversations_all_own
+  ON public.chat_conversations FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = chat_conversations.user_id AND u.uid = auth.uid()::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = chat_conversations.user_id AND u.uid = auth.uid()::text
+    )
+  );
+
+DROP POLICY IF EXISTS chat_messages_all_own ON public.chat_messages;
+CREATE POLICY chat_messages_all_own
+  ON public.chat_messages FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.chat_conversations c
+      JOIN public.users u ON u.id = c.user_id
+      WHERE c.id = chat_messages.conversation_id AND u.uid = auth.uid()::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.chat_conversations c
+      JOIN public.users u ON u.id = c.user_id
+      WHERE c.id = chat_messages.conversation_id AND u.uid = auth.uid()::text
+    )
+  );
+
+DROP POLICY IF EXISTS recently_viewed_schemes_all_own ON public.recently_viewed_schemes;
+CREATE POLICY recently_viewed_schemes_all_own
+  ON public.recently_viewed_schemes FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = recently_viewed_schemes.user_id AND u.uid = auth.uid()::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = recently_viewed_schemes.user_id AND u.uid = auth.uid()::text
+    )
+  );
+
+-- Grant schema, table, and sequence privileges to service_role for server-side routes
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;

@@ -4,6 +4,37 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KRISHI SANGRAH</title>
+    <script>
+      (function () {
+        try {
+          if (!window.opener) return;
+          var qs = new URLSearchParams(window.location.search || '');
+          var hs = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+          var code = qs.get('code');
+          var accessToken = hs.get('access_token');
+          var refreshToken = hs.get('refresh_token');
+          var err =
+            qs.get('error_description') ||
+            qs.get('error') ||
+            hs.get('error_description') ||
+            hs.get('error');
+          var isCallbackPath = window.location.pathname.indexOf('/auth/callback') === 0;
+          if ((isCallbackPath || code || accessToken || err) && (code || accessToken || err)) {
+            window.opener.postMessage(
+              {
+                type: 'SUPABASE_OAUTH_CALLBACK',
+                code: code,
+                accessToken: accessToken,
+                refreshToken: refreshToken,
+                error: err,
+              },
+              window.location.origin
+            );
+            window.close();
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta
       name="description"
       content="KRISHI SANGRAH — Centralized independent agricultural portal for government scheme discovery, eligibility checking, personalized recommendations, farming education, multilingual support, and AI farmer assistance."

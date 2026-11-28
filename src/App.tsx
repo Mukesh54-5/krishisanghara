@@ -22,6 +22,7 @@ import { ChatbotPage } from './pages/ChatbotPage';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { AgriMapPage } from './pages/AgriMapPage';
+import { AuthCallbackPage } from './pages/AuthCallbackPage';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -137,6 +138,14 @@ export default function App() {
             element={
               <MainLayout>
                 <RegisterPage />
+              </MainLayout>
+            }
+          />
+          <Route
+            path="/auth/callback"
+            element={
+              <MainLayout>
+                <AuthCallbackPage />
               </MainLayout>
             }
           />
