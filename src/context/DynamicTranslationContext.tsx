@@ -8,7 +8,12 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fetchDynamicTranslationBundle, translateBatchTexts } from '../services/api';
+import {
+  fetchDynamicTranslationBundle,
+  getCachedDynamicBundleSync,
+  translateBatchTexts,
+} from '../services/api';
+import { registerBeforeLanguageChange } from '../translations/i18n';
 import {
   hasWrongIndianScript,
   NON_ENGLISH_SCRIPT_RE,
@@ -25,10 +30,32 @@ export function normalizePortalLang(raw?: string | null): SupportedPortalLang {
 
 const STORAGE_PREFIX = 'ks_dyn_tr_v2_';
 const MAX_RETRY_ATTEMPTS = 3;
-const MAX_LOCAL_CACHE_ENTRIES = 4500;
+const MAX_LOCAL_CACHE_ENTRIES = 9500;
 const BATCH_CHUNK_SIZE = 60;
 const MAX_WORKERS = 5;
 const COALESCE_DELAY_MS = 12;
+const REMOVED_LEGACY_LANG_KEYS = ['ks_dyn_tr_v2_sd', 'ks_dyn_tr_v2_ne', 'ks_dyn_tr_v2_ur'];
+const PRELOAD_LANG_PRIORITY: SupportedPortalLang[] = [
+  'hi',
+  'kn',
+  'te',
+  'ta',
+  'ml',
+  'mr',
+  'gu',
+  'bn',
+  'pa',
+  'or',
+  'as',
+  'sa',
+  'kok',
+  'ks',
+  'mni',
+  'brx',
+  'doi',
+  'sat',
+  'mai',
+];
 
 function clearLegacyTranslationCaches() {
   try {
@@ -36,7 +63,11 @@ function clearLegacyTranslationCaches() {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('ks_dyn_tr_') && !k.startsWith(STORAGE_PREFIX)) {
+      if (
+        k &&
+        ((k.startsWith('ks_dyn_tr_') && !k.startsWith(STORAGE_PREFIX)) ||
+          REMOVED_LEGACY_LANG_KEYS.includes(k))
+      ) {
         keysToRemove.push(k);
       }
     }
@@ -117,6 +148,7 @@ interface DynamicTranslationContextValue {
   tr: (text?: string | null) => string;
   requestTranslation: (texts: Array<string | null | undefined>) => void;
   prefetchLanguageBundle: (targetLang: SupportedPortalLang) => Promise<void>;
+  hasUncachedTexts: (texts: Array<string | null | undefined>) => boolean;
 }
 
 const DynamicTranslationContext = createContext<DynamicTranslationContextValue>({
@@ -124,6 +156,7 @@ const DynamicTranslationContext = createContext<DynamicTranslationContextValue>(
   tr: (text) => text || '',
   requestTranslation: () => {},
   prefetchLanguageBundle: async () => {},
+  hasUncachedTexts: () => false,
 });
 
 export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -148,6 +181,7 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
 
   const hydratedLangsRef = useRef<Set<string>>(new Set(['en']));
   const hydratingPromisesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const backgroundPreloadStartedRef = useRef(false);
 
   const pendingRef = useRef<Record<string, Set<string>>>({});
   const inFlightRef = useRef<Record<string, Set<string>>>({});
@@ -180,35 +214,48 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
       const inFlight = hydratingPromisesRef.current.get(targetLang);
       if (inFlight) return inFlight;
 
-      const p = (async () => {
-        try {
-          const stored = loadStoredTranslations(targetLang);
-          const serverBundle = await fetchDynamicTranslationBundle(targetLang);
-          const merged: Record<string, string> = { ...stored };
-          let addedCount = 0;
+      const applyBundle = (serverBundle: Record<string, string>) => {
+        const stored = loadStoredTranslations(targetLang);
+        const merged: Record<string, string> = { ...stored };
+        let addedCount = 0;
 
-          for (const [k, v] of Object.entries(serverBundle)) {
-            if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, targetLang)) {
-              if (merged[k] !== v) {
-                merged[k] = v;
-                addedCount += 1;
-              }
+        for (const [k, v] of Object.entries(serverBundle)) {
+          if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, targetLang)) {
+            if (merged[k] !== v) {
+              merged[k] = v;
+              addedCount += 1;
             }
           }
+        }
 
-          const existingMem = cacheRef.current[targetLang] || {};
-          const nextLangMap = { ...merged, ...existingMem };
-          cacheRef.current[targetLang] = nextLangMap;
+        const existingMem = cacheRef.current[targetLang] || {};
+        const nextLangMap = { ...merged, ...existingMem };
+        cacheRef.current[targetLang] = nextLangMap;
 
-          if (Object.keys(nextLangMap).length > 0 && (addedCount > 0 || Object.keys(existingMem).length === 0)) {
-            setCacheByLang((prev) => ({
-              ...prev,
-              [targetLang]: { ...(prev[targetLang] || {}), ...nextLangMap },
-            }));
-            saveStoredTranslations(targetLang, nextLangMap);
-          }
+        if (
+          Object.keys(nextLangMap).length > 0 &&
+          (addedCount > 0 || Object.keys(existingMem).length === 0)
+        ) {
+          setCacheByLang((prev) => ({
+            ...prev,
+            [targetLang]: { ...(prev[targetLang] || {}), ...nextLangMap },
+          }));
+          saveStoredTranslations(targetLang, nextLangMap);
+        }
 
-          hydratedLangsRef.current.add(targetLang);
+        hydratedLangsRef.current.add(targetLang);
+      };
+
+      const syncBundle = getCachedDynamicBundleSync(targetLang);
+      if (syncBundle) {
+        applyBundle(syncBundle);
+        return;
+      }
+
+      const p = (async () => {
+        try {
+          const serverBundle = await fetchDynamicTranslationBundle(targetLang);
+          applyBundle(serverBundle);
         } finally {
           hydratingPromisesRef.current.delete(targetLang);
         }
@@ -220,11 +267,55 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
     []
   );
 
+  // Hydrate dynamic bundle BEFORE i18n triggers re-render on language change
+  useEffect(() => {
+    return registerBeforeLanguageChange(async (targetLang) => {
+      if (targetLang !== 'en') {
+        await prefetchLanguageBundle(targetLang);
+      }
+    });
+  }, [prefetchLanguageBundle]);
+
+  // Background idle preloader for remaining supported languages into JS bundleMemoryMap (no localStorage bloat)
+  useEffect(() => {
+    if (backgroundPreloadStartedRef.current || typeof window === 'undefined') return;
+    backgroundPreloadStartedRef.current = true;
+
+    const runBackgroundPreload = async () => {
+      const queue = PRELOAD_LANG_PRIORITY.filter(
+        (code) => code !== lang && !getCachedDynamicBundleSync(code)
+      );
+      const WAVE_SIZE = 3;
+      for (let i = 0; i < queue.length; i += WAVE_SIZE) {
+        const chunk = queue.slice(i, i + WAVE_SIZE);
+        await Promise.all(
+          chunk.map((code) => fetchDynamicTranslationBundle(code).catch(() => ({})))
+        );
+      }
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => {
+        void runBackgroundPreload();
+      }, { timeout: 1200 });
+    } else {
+      window.setTimeout(() => {
+        void runBackgroundPreload();
+      }, 350);
+    }
+  }, [lang]);
+
   // Immediately hydrate localStorage + server snapshot on mount & language switch
   useEffect(() => {
     ensureLangBuckets(lang);
     failedCountRef.current[lang].clear();
     if (lang === 'en') return;
+
+    const syncBundle = getCachedDynamicBundleSync(lang);
+    if (syncBundle && !hydratedLangsRef.current.has(lang)) {
+      void prefetchLanguageBundle(lang);
+      return;
+    }
 
     const stored = loadStoredTranslations(lang);
     if (Object.keys(stored).length > 0 && Object.keys(cacheRef.current[lang] || {}).length === 0) {
@@ -325,6 +416,7 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
       const targetLang = lang;
       ensureLangBuckets(targetLang);
       const currentCache = cacheRef.current[targetLang] || {};
+      const memBundle = getCachedDynamicBundleSync(targetLang);
       let added = false;
 
       for (const raw of texts) {
@@ -332,6 +424,13 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         const clean = raw.trim();
         if (!clean || /^[\d\s.,:%/°+-]+$/.test(clean)) continue;
         if (targetLang === 'en' && !NON_ENGLISH_SCRIPT_RE.test(clean)) continue;
+        if (
+          memBundle &&
+          Object.prototype.hasOwnProperty.call(memBundle, raw) &&
+          !hasWrongIndianScript(memBundle[raw], targetLang)
+        ) {
+          continue;
+        }
         const failCount = failedCountRef.current[targetLang].get(raw) ?? 0;
         if (
           Object.prototype.hasOwnProperty.call(currentCache, raw) ||
@@ -382,16 +481,38 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
     (text?: string | null): string => {
       if (!text) return '';
       if (lang === 'en' && !NON_ENGLISH_SCRIPT_RE.test(text)) return text;
-      const hit = cacheByLang[lang]?.[text];
+      const hit =
+        cacheByLang[lang]?.[text] ??
+        cacheRef.current[lang]?.[text] ??
+        getCachedDynamicBundleSync(lang)?.[text];
       if (hit && !hasWrongIndianScript(hit, lang)) return hit;
       return text;
     },
     [lang, cacheByLang]
   );
 
+  const hasUncachedTexts = useCallback(
+    (texts: Array<string | null | undefined>): boolean => {
+      const currentCache = cacheRef.current[lang] || {};
+      const memBundle = getCachedDynamicBundleSync(lang);
+      for (const raw of texts) {
+        if (typeof raw !== 'string') continue;
+        const clean = raw.trim();
+        if (!clean || /^[\d\s.,:%/°+-]+$/.test(clean)) continue;
+        if (lang === 'en' && !NON_ENGLISH_SCRIPT_RE.test(clean)) continue;
+        const cachedHit = currentCache[raw] ?? memBundle?.[raw];
+        if (!cachedHit || hasWrongIndianScript(cachedHit, lang)) {
+          return true;
+        }
+      }
+      return false;
+    },
+    [lang]
+  );
+
   const value = useMemo(
-    () => ({ lang, tr, requestTranslation, prefetchLanguageBundle }),
-    [lang, tr, requestTranslation, prefetchLanguageBundle]
+    () => ({ lang, tr, requestTranslation, prefetchLanguageBundle, hasUncachedTexts }),
+    [lang, tr, requestTranslation, prefetchLanguageBundle, hasUncachedTexts]
   );
 
   return (
@@ -435,11 +556,12 @@ export function useObserveTranslate(
   ref: React.RefObject<HTMLElement | null>,
   texts: Array<string | null | undefined>
 ) {
-  const { lang, tr, requestTranslation } = useDynamicTranslation();
+  const { lang, tr, requestTranslation, hasUncachedTexts } = useDynamicTranslation();
   const signature = texts.filter(Boolean).join('\u0001');
 
   useEffect(() => {
     if (texts.length === 0) return;
+    if (!hasUncachedTexts(texts)) return;
 
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
@@ -466,7 +588,7 @@ export function useObserveTranslate(
     observer.observe(el);
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, signature, requestTranslation]);
+  }, [lang, signature, requestTranslation, hasUncachedTexts]);
 
   return tr;
 }

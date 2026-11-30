@@ -108,15 +108,6 @@ export const SUPPORTED_LANGUAGES = [
     aiLanguagePrompt: 'Assamese (অসমীয়া, strictly in Assamese/Bengali script)',
   },
   {
-    code: 'ur',
-    nativeName: 'اردو',
-    englishName: 'Urdu',
-    dir: 'rtl',
-    speechLocale: 'ur-IN',
-    whisperCode: 'ur',
-    aiLanguagePrompt: 'Urdu (اردو, strictly in Urdu Perso-Arabic script)',
-  },
-  {
     code: 'sa',
     nativeName: 'संस्कृत',
     englishName: 'Sanskrit',
@@ -151,24 +142,6 @@ export const SUPPORTED_LANGUAGES = [
     speechLocale: 'mni-IN',
     whisperCode: null,
     aiLanguagePrompt: 'Manipuri / Meitei (মেইতেই, strictly in Bengali-Meitei script)',
-  },
-  {
-    code: 'ne',
-    nativeName: 'नेपाली',
-    englishName: 'Nepali',
-    dir: 'ltr',
-    speechLocale: 'ne-NP',
-    whisperCode: 'ne',
-    aiLanguagePrompt: 'Nepali (नेपाली, strictly in Devanagari script)',
-  },
-  {
-    code: 'sd',
-    nativeName: 'سنڌي',
-    englishName: 'Sindhi',
-    dir: 'rtl',
-    speechLocale: 'sd-IN',
-    whisperCode: 'sd',
-    aiLanguagePrompt: 'Sindhi (سنڌي, strictly in Sindhi Perso-Arabic script)',
   },
   {
     code: 'brx',
@@ -234,12 +207,12 @@ export function getLanguageMeta(raw?: unknown): LanguageMeta {
 }
 
 export function isRtlLanguage(raw?: unknown): boolean {
-  return getLanguageMeta(raw).dir === 'rtl';
+  return (getLanguageMeta(raw).dir as string) === 'rtl';
 }
 
 /**
- * Matches any non-English Indian regional script characters used across the 22 regional languages
- * (Devanagari, Bengali/Assamese/Meitei, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Arabic/Urdu/Sindhi).
+ * Matches any non-English Indian regional script characters (plus Perso-Arabic to guard against script leakage)
+ * across the 19 supported regional Indian languages.
  */
 export const NON_ENGLISH_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u0900-\u0DFF]/;
 
@@ -276,7 +249,6 @@ const ALLOWED_SCRIPTS_BY_LANG: Record<SupportedPortalLang, readonly IndianScript
   sa: ['devanagari'],
   kok: ['devanagari'],
   ks: ['devanagari'],
-  ne: ['devanagari'],
   brx: ['devanagari'],
   doi: ['devanagari'],
   sat: ['devanagari'],
@@ -291,8 +263,6 @@ const ALLOWED_SCRIPTS_BY_LANG: Record<SupportedPortalLang, readonly IndianScript
   bn: ['bengali'],
   as: ['bengali'],
   mni: ['bengali'],
-  ur: ['arabic'],
-  sd: ['arabic'],
 };
 
 /**

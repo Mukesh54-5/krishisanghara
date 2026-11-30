@@ -53,8 +53,6 @@ test('detectSpeechLocaleForText and cleanTextForSpeech handle all Indian scripts
   assert.equal(detectSpeechLocaleForText('প্ৰধানমন্ত্ৰী কিষাণ আঁচনি', 'as'), 'as-IN');
   assert.equal(detectSpeechLocaleForText('ਪ੍ਰਧਾਨ ਮੰਤਰੀ ਕਿਸਾਨ ਯੋਜਨਾ', 'pa'), 'pa-IN');
   assert.equal(detectSpeechLocaleForText('ପ୍ରଧାନମନ୍ତ୍ରୀ କିଷାନ ଯୋଜନା', 'or'), 'or-IN');
-  assert.equal(detectSpeechLocaleForText('کسان یوجنا', 'ur'), 'ur-IN');
-  assert.equal(detectSpeechLocaleForText('ڪسان اسڪيم', 'sd'), 'sd-IN');
   assert.equal(detectSpeechLocaleForText('PM-KISAN provides ₹6,000 per year.', 'en'), 'en-IN');
   assert.equal(
     cleanTextForSpeech('**PM-KISAN** provides `₹6,000` per year.\n# Eligible farmers'),
@@ -62,12 +60,15 @@ test('detectSpeechLocaleForText and cleanTextForSpeech handle all Indian scripts
   );
 });
 
-test('SUPPORTED_LANGUAGES covers all 23 languages with accurate RTL and normalization metadata', () => {
-  assert.equal(SUPPORTED_LANGUAGES.length, 23);
-  assert.equal(isRtlLanguage('ur'), true);
-  assert.equal(isRtlLanguage('sd'), true);
+test('SUPPORTED_LANGUAGES covers all 20 languages with accurate LTR and normalization metadata', () => {
+  assert.equal(SUPPORTED_LANGUAGES.length, 20);
+  assert.equal(isRtlLanguage('ur'), false);
+  assert.equal(isRtlLanguage('sd'), false);
   assert.equal(isRtlLanguage('hi'), false);
   assert.equal(isRtlLanguage('en'), false);
+  assert.equal(normalizePortalLangCode('ur'), 'en');
+  assert.equal(normalizePortalLangCode('sd'), 'en');
+  assert.equal(normalizePortalLangCode('ne'), 'en');
   assert.equal(normalizePortalLangCode('te-IN'), 'te');
   assert.equal(normalizePortalLangCode('mai_IN'), 'mai');
   assert.equal(normalizePortalLangCode('unknown'), 'en');

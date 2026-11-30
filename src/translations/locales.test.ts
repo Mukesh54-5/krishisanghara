@@ -23,7 +23,7 @@ function collectLeafStrings(obj: unknown, prefix = '', out: Record<string, strin
   return out;
 }
 
-test('all 23 locale bundles match en.json keys and contain zero wrong-script characters', () => {
+test('all 20 locale bundles match en.json keys and contain zero wrong-script characters', () => {
   const localesDir = path.join(process.cwd(), 'src', 'translations', 'locales');
   const enJson = JSON.parse(fs.readFileSync(path.join(localesDir, 'en.json'), 'utf8'));
   const enLeaves = collectLeafStrings(enJson);

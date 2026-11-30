@@ -84,10 +84,39 @@ function normalizeLang(raw: unknown): SupportedLang {
 }
 
 const PERSISTENT_DYNAMIC_CACHE_DIR = path.join(__dirname, 'data', 'dynamic-translations');
+const LOCALES_DIR = path.join(__dirname, 'src', 'translations', 'locales');
 const TRANSLATION_CACHE_PATH = path.join(os.tmpdir(), 'krishi-sangrah-translations-cache.json');
 const translationMemoryCache = Object.fromEntries(
   SUPPORTED_LANG_CODES.map((code) => [code, new Map<string, string>()])
 ) as Record<SupportedLang, Map<string, string>>;
+
+interface LocaleEnumsBundle {
+  states?: Record<string, string>;
+  farmerCategories?: Record<string, string>;
+}
+
+const localeEnumsCache: Partial<Record<SupportedLang, LocaleEnumsBundle>> = {};
+
+try {
+  if (fs.existsSync(LOCALES_DIR)) {
+    for (const code of SUPPORTED_LANG_CODES) {
+      const locFile = path.join(LOCALES_DIR, `${code}.json`);
+      if (fs.existsSync(locFile)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(locFile, 'utf8')) as LocaleEnumsBundle;
+          localeEnumsCache[code] = {
+            states: parsed.states || {},
+            farmerCategories: parsed.farmerCategories || {},
+          };
+        } catch {
+          // Ignore malformed locale file
+        }
+      }
+    }
+  }
+} catch {
+  // Ignore locale directory read failure
+}
 
 function loadCacheEntriesIntoMemory(
   code: SupportedLang,
@@ -195,13 +224,45 @@ const FARMER_CATEGORY_I18N: Record<string, { hi: string; kn: string }> = {
 };
 
 function localizeStateName(name: string, lang: SupportedLang): string {
+  const fromLocale = localeEnumsCache[lang]?.states?.[name];
+  if (fromLocale) return fromLocale;
   if (lang === 'hi' || lang === 'kn') return STATE_NAMES_I18N[name]?.[lang] ?? name;
-  return name;
+  return translationMemoryCache[lang].get(name) || name;
 }
 
 function localizeFarmerCategory(cat: string, lang: SupportedLang): string {
+  const fromLocale = localeEnumsCache[lang]?.farmerCategories?.[cat];
+  if (fromLocale) return fromLocale;
   if (lang === 'hi' || lang === 'kn') return FARMER_CATEGORY_I18N[cat]?.[lang] ?? cat;
-  return cat;
+  return translationMemoryCache[lang].get(cat) || cat;
+}
+
+function trServerTemplate(
+  lang: SupportedLang,
+  enTemplate: string,
+  vars?: Record<string, string | number>,
+  hiOverride?: string,
+  knOverride?: string
+): string {
+  let base: string;
+  if (lang === 'en') {
+    base = enTemplate;
+  } else {
+    const cached = translationMemoryCache[lang].get(enTemplate);
+    if (cached && !hasWrongIndianScript(cached, lang)) {
+      base = cached;
+    } else if (lang === 'hi' && hiOverride) {
+      base = hiOverride;
+    } else if (lang === 'kn' && knOverride) {
+      base = knOverride;
+    } else {
+      base = enTemplate;
+    }
+  }
+  if (!vars) return base;
+  return base.replace(/\{\{(\w+)\}\}/g, (_m, k: string) =>
+    vars[k] !== undefined ? String(vars[k]) : `{{${k}}}`
+  );
 }
 
 // Helper for evaluating eligibility of a profile against a scheme
@@ -222,11 +283,11 @@ function evaluateSchemeEligibility(
   let matchesAll = true;
 
   if (!profile.state?.trim()) {
-    missingFields.push(lang === 'hi' ? 'राज्य' : lang === 'kn' ? 'ರಾಜ್ಯ' : 'State');
+    missingFields.push(trServerTemplate(lang, 'State', undefined, 'राज्य', 'ರಾಜ್ಯ'));
   }
   if (!profile.farmerCategory?.trim()) {
     missingFields.push(
-      lang === 'hi' ? 'किसान श्रेणी' : lang === 'kn' ? 'ರೈತ ವರ್ಗ' : 'Farmer Category'
+      trServerTemplate(lang, 'Farmer Category', undefined, 'किसान श्रेणी', 'ರೈತ ವರ್ಗ')
     );
   }
 
@@ -239,11 +300,13 @@ function evaluateSchemeEligibility(
 
   if (rules.minLandAcres !== undefined && Number.isNaN(landValue)) {
     missingFields.push(
-      lang === 'hi'
-        ? 'कृषि भूमि (एकड़ में)'
-        : lang === 'kn'
-        ? 'ಸಾಗುವಳಿ ಭೂಮಿ (ಎಕರೆಗಳಲ್ಲಿ)'
-        : 'Land Holding (in acres)'
+      trServerTemplate(
+        lang,
+        'Land Holding (in acres)',
+        undefined,
+        'कृषि भूमि (एकड़ में)',
+        'ಸಾಗುವಳಿ ಭೂಮಿ (ಎಕರೆಗಳಲ್ಲಿ)'
+      )
     );
   }
 
@@ -257,30 +320,36 @@ function evaluateSchemeEligibility(
       const locRuleStates = rules.states.map((s) => localizeStateName(s, lang)).join(', ');
       if (stateMatch) {
         reasons.push(
-          lang === 'hi'
-            ? `राज्य पात्र क्षेत्र (${locProfileState}) से मेल खाता है।`
-            : lang === 'kn'
-            ? `ರಾಜ್ಯವು ಅರ್ಹ ಪ್ರದೇಶಕ್ಕೆ (${locProfileState}) ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.`
-            : `State matches eligible region (${profile.state}).`
+          trServerTemplate(
+            lang,
+            'State matches eligible region ({{state}}).',
+            { state: locProfileState },
+            `राज्य पात्र क्षेत्र (${locProfileState}) से मेल खाता है।`,
+            `ರಾಜ್ಯವು ಅರ್ಹ ಪ್ರದೇಶಕ್ಕೆ (${locProfileState}) ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.`
+          )
         );
       } else {
         matchesAll = false;
         reasons.push(
-          lang === 'hi'
-            ? `यह योजना ${locRuleStates} के लिए लागू है, जबकि आपकी प्रोफ़ाइल का राज्य ${locProfileState} है।`
-            : lang === 'kn'
-            ? `ಈ ಯೋಜನೆಯು ${locRuleStates} ಗೆ ಅನ್ವಯಿಸುತ್ತದೆ, ಆದರೆ ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ರಾಜ್ಯ ${locProfileState} ಆಗಿದೆ.`
-            : `This scheme is applicable to ${rules.states.join(', ')}, while your profile state is ${profile.state}.`
+          trServerTemplate(
+            lang,
+            'This scheme is applicable to {{allowedStates}}, while your profile state is {{profileState}}.',
+            { allowedStates: locRuleStates, profileState: locProfileState },
+            `यह योजना ${locRuleStates} के लिए लागू है, जबकि आपकी प्रोफ़ाइल का राज्य ${locProfileState} है।`,
+            `ಈ ಯೋಜನೆಯು ${locRuleStates} ಗೆ ಅನ್ವಯಿಸುತ್ತದೆ, ಆದರೆ ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ರಾಜ್ಯ ${locProfileState} ಆಗಿದೆ.`
+          )
         );
       }
     }
   } else {
     reasons.push(
-      lang === 'hi'
-        ? 'पूरे भारत में उपलब्ध (केंद्र सरकार कवरेज)।'
-        : lang === 'kn'
-        ? 'ಭಾರತದಾದ್ಯಂತ ಲಭ್ಯವಿದೆ (ಕೇಂದ್ರ ಸರ್ಕಾರದ ವ್ಯಾಪ್ತಿ).'
-        : 'Available across All India (Central Government coverage).'
+      trServerTemplate(
+        lang,
+        'Available across All India (Central Government coverage).',
+        undefined,
+        'पूरे भारत में उपलब्ध (केंद्र सरकार कवरेज)।',
+        'ಭಾರತದಾದ್ಯಂತ ಲಭ್ಯವಿದೆ (ಕೇಂದ್ರ ಸರ್ಕಾರದ ವ್ಯಾಪ್ತಿ).'
+      )
     );
   }
 
@@ -299,20 +368,24 @@ function evaluateSchemeEligibility(
       .join(', ');
     if (catMatch) {
       reasons.push(
-        lang === 'hi'
-          ? `किसान श्रेणी (${locCat}) पात्र समूहों में शामिल है।`
-          : lang === 'kn'
-          ? `ರೈತ ವರ್ಗ (${locCat}) ಅರ್ಹ ಗುಂಪುಗಳಲ್ಲಿ ಒಳಗೊಂಡಿದೆ.`
-          : `Farmer category (${profile.farmerCategory}) falls within covered groups.`
+        trServerTemplate(
+          lang,
+          'Farmer category ({{category}}) falls within covered groups.',
+          { category: locCat },
+          `किसान श्रेणी (${locCat}) पात्र समूहों में शामिल है।`,
+          `ರೈತ ವರ್ಗ (${locCat}) ಅರ್ಹ ಗುಂಪುಗಳಲ್ಲಿ ಒಳಗೊಂಡಿದೆ.`
+        )
       );
     } else {
       matchesAll = false;
       reasons.push(
-        lang === 'hi'
-          ? `किसान श्रेणी (${locCat}) सूचीबद्ध श्रेणियों (${locAllowedCats}) से बाहर है।`
-          : lang === 'kn'
-          ? `ರೈತ ವರ್ಗ (${locCat}) ಪಟ್ಟಿ ಮಾಡಲಾದ ವರ್ಗಗಳಿಂದ (${locAllowedCats}) ಹೊರಗಿದೆ.`
-          : `Farmer category (${profile.farmerCategory}) is outside the primary listed categories (${rules.farmerCategories.join(', ')}).`
+        trServerTemplate(
+          lang,
+          'Farmer category ({{category}}) is outside the primary listed categories ({{allowedCategories}}).',
+          { category: locCat, allowedCategories: locAllowedCats },
+          `किसान श्रेणी (${locCat}) सूचीबद्ध श्रेणियों (${locAllowedCats}) से बाहर है।`,
+          `ರೈತ ವರ್ಗ (${locCat}) ಪಟ್ಟಿ ಮಾಡಲಾದ ವರ್ಗಗಳಿಂದ (${locAllowedCats}) ಹೊರಗಿದೆ.`
+        )
       );
     }
   }
@@ -322,28 +395,34 @@ function evaluateSchemeEligibility(
     if (rules.minLandAcres !== undefined && landValue < rules.minLandAcres) {
       matchesAll = false;
       reasons.push(
-        lang === 'hi'
-          ? `सूचीबद्ध भूमि मानदंड के लिए कम से कम ${rules.minLandAcres} एकड़ कृषि भूमि आवश्यक है; दर्ज मान ${landValue} एकड़ है।`
-          : lang === 'kn'
-          ? `ಪಟ್ಟಿ ಮಾಡಲಾದ ಭೂಮಿ ಮಾನದಂಡಕ್ಕೆ ಕನಿಷ್ಠ ${rules.minLandAcres} ಎಕರೆ ಸಾಗುವಳಿ ಭೂಮಿ ಅಗತ್ಯವಿದೆ; ನಮೂದಿಸಿದ ಮೌಲ್ಯ ${landValue} ಎಕರೆ.`
-          : `Listed landholding criterion requires cultivable land (at least ${rules.minLandAcres} acres); entered value is ${landValue} acres.`
+        trServerTemplate(
+          lang,
+          'Listed landholding criterion requires cultivable land (at least {{minAcres}} acres); entered value is {{acres}} acres.',
+          { minAcres: rules.minLandAcres, acres: landValue },
+          `सूचीबद्ध भूमि मानदंड के लिए कम से कम ${rules.minLandAcres} एकड़ कृषि भूमि आवश्यक है; दर्ज मान ${landValue} एकड़ है।`,
+          `ಪಟ್ಟಿ ಮಾಡಲಾದ ಭೂಮಿ ಮಾನದಂಡಕ್ಕೆ ಕನಿಷ್ಠ ${rules.minLandAcres} ಎಕರೆ ಸಾಗುವಳಿ ಭೂಮಿ ಅಗತ್ಯವಿದೆ; ನಮೂದಿಸಿದ ಮೌಲ್ಯ ${landValue} ಎಕರೆ.`
+        )
       );
     } else if (rules.maxLandAcres !== undefined && landValue > rules.maxLandAcres) {
       matchesAll = false;
       reasons.push(
-        lang === 'hi'
-          ? `अधिकतम सूचीबद्ध भूमि सीमा ${rules.maxLandAcres} एकड़ है; दर्ज मान ${landValue} एकड़ है।`
-          : lang === 'kn'
-          ? `ಗರಿಷ್ಠ ಪಟ್ಟಿ ಮಾಡಲಾದ ಭೂಮಿ ಮಿತಿ ${rules.maxLandAcres} ಎಕರೆ; ನಮೂದಿಸಿದ ಮೌಲ್ಯ ${landValue} ಎಕರೆ.`
-          : `Maximum listed landholding limit is ${rules.maxLandAcres} acres; entered value is ${landValue} acres.`
+        trServerTemplate(
+          lang,
+          'Maximum listed landholding limit is {{maxAcres}} acres; entered value is {{acres}} acres.',
+          { maxAcres: rules.maxLandAcres, acres: landValue },
+          `अधिकतम सूचीबद्ध भूमि सीमा ${rules.maxLandAcres} एकड़ है; दर्ज मान ${landValue} एकड़ है।`,
+          `ಗರಿಷ್ಠ ಪಟ್ಟಿ ಮಾಡಲಾದ ಭೂಮಿ ಮಿತಿ ${rules.maxLandAcres} ಎಕರೆ; ನಮೂದಿಸಿದ ಮೌಲ್ಯ ${landValue} ಎಕರೆ.`
+        )
       );
     } else if (rules.minLandAcres !== undefined || rules.maxLandAcres !== undefined) {
       reasons.push(
-        lang === 'hi'
-          ? `दर्ज की गई भूमि (${landValue} एकड़) सूचीबद्ध भूमि मानदंडों के अनुरूप है।`
-          : lang === 'kn'
-          ? `ನಮೂದಿಸಿದ ಭೂಮಿ (${landValue} ಎಕರೆ) ಪಟ್ಟಿ ಮಾಡಲಾದ ಭೂಮಿ ಮಾನದಂಡಗಳಿಗೆ ಸರಿಹೊಂದುತ್ತದೆ.`
-          : `Entered landholding (${landValue} acres) fits the listed land criteria.`
+        trServerTemplate(
+          lang,
+          'Entered landholding ({{acres}} acres) fits the listed land criteria.',
+          { acres: landValue },
+          `दर्ज की गई भूमि (${landValue} एकड़) सूचीबद्ध भूमि मानदंडों के अनुरूप है।`,
+          `ನಮೂದಿಸಿದ ಭೂಮಿ (${landValue} ಎಕರೆ) ಪಟ್ಟಿ ಮಾಡಲಾದ ಭೂಮಿ ಮಾನದಂಡಗಳಿಗೆ ಸರಿಹೊಂದುತ್ತದೆ.`
+        )
       );
     }
   }
@@ -353,28 +432,31 @@ function evaluateSchemeEligibility(
 
   if (!matchesAll) {
     status = 'not_eligible';
-    headline =
-      lang === 'hi'
-        ? 'आप सूचीबद्ध मानदंडों को पूरा नहीं कर सकते हैं।'
-        : lang === 'kn'
-        ? 'ನೀವು ಪಟ್ಟಿ ಮಾಡಲಾದ ಮಾನದಂಡಗಳನ್ನು ಪೂರೈಸದಿರಬಹುದು.'
-        : 'You may not meet the listed criteria.';
+    headline = trServerTemplate(
+      lang,
+      'You may not meet the listed criteria.',
+      undefined,
+      'आप सूचीबद्ध मानदंडों को पूरा नहीं कर सकते हैं।',
+      'ನೀವು ಪಟ್ಟಿ ಮಾಡಲಾದ ಮಾನದಂಡಗಳನ್ನು ಪೂರೈಸದಿರಬಹುದು.'
+    );
   } else if (missingFields.length > 0) {
     status = 'more_info';
-    headline =
-      lang === 'hi'
-        ? 'अधिक जानकारी आवश्यक है।'
-        : lang === 'kn'
-        ? 'ಹೆಚ್ಚಿನ ಮಾಹಿತಿ ಅಗತ್ಯವಿದೆ.'
-        : 'More information is required.';
+    headline = trServerTemplate(
+      lang,
+      'More information is required.',
+      undefined,
+      'अधिक जानकारी आवश्यक है।',
+      'ಹೆಚ್ಚಿನ ಮಾಹಿತಿ ಅಗತ್ಯವಿದೆ.'
+    );
   } else {
     status = 'eligible';
-    headline =
-      lang === 'hi'
-        ? 'आप पात्र हो सकते हैं।'
-        : lang === 'kn'
-        ? 'ನೀವು ಅರ್ಹರಾಗಿರಬಹುದು.'
-        : 'You may be eligible.';
+    headline = trServerTemplate(
+      lang,
+      'You may be eligible.',
+      undefined,
+      'आप पात्र हो सकते हैं।',
+      'ನೀವು ಅರ್ಹರಾಗಿರಬಹುದು.'
+    );
   }
 
   return {
@@ -922,11 +1004,13 @@ function buildRecommendations(
         if (scheme.isPopular) {
           score += 2;
           reasons.push(
-            lang === 'hi'
-              ? 'व्यापक रूप से अपनाई गई आधारभूत कृषि सहायता योजना।'
-              : lang === 'kn'
-              ? 'ವ್ಯಾಪಕವಾಗಿ ಅಳವಡಿಸಿಕೊಂಡಿರುವ ಮೂಲಭೂತ ಕೃಷಿ ಬೆಂಬಲ ಯೋಜನೆ.'
-              : 'Widely adopted foundational agricultural support scheme.'
+            trServerTemplate(
+              lang,
+              'Widely adopted foundational agricultural support scheme.',
+              undefined,
+              'व्यापक रूप से अपनाई गई आधारभूत कृषि सहायता योजना।',
+              'ವ್ಯಾಪಕವಾಗಿ ಅಳವಡಿಸಿಕೊಂಡಿರುವ ಮೂಲಭೂತ ಕೃಷಿ ಬೆಂಬಲ ಯೋಜನೆ.'
+            )
           );
         }
         return { scheme, score, reasons };
@@ -950,20 +1034,24 @@ function buildRecommendations(
         score += 5;
         const locState = localizeStateName(scheme.stateName, lang);
         reasons.push(
-          lang === 'hi'
-            ? `${locState} के लिए समर्पित राज्य सरकार की कृषि योजना।`
-            : lang === 'kn'
-            ? `${locState} ರಾಜ್ಯಕ್ಕೆ ಮೀಸಲಾದ ರಾಜ್ಯ ಸರ್ಕಾರದ ಕೃಷಿ ಯೋಜನೆ.`
-            : `Dedicated State Government agricultural scheme for ${scheme.stateName}.`
+          trServerTemplate(
+            lang,
+            'Dedicated State Government agricultural scheme for {{state}}.',
+            { state: locState },
+            `${locState} के लिए समर्पित राज्य सरकार की कृषि योजना।`,
+            `${locState} ರಾಜ್ಯಕ್ಕೆ ಮೀಸಲಾದ ರಾಜ್ಯ ಸರ್ಕಾರದ ಕೃಷಿ ಯೋಜನೆ.`
+          )
         );
       } else {
         score += 2;
         reasons.push(
-          lang === 'hi'
-            ? 'केंद्र सरकार के कृषि दिशानिर्देशों के तहत पूरे भारत में उपलब्ध।'
-            : lang === 'kn'
-            ? 'ಕೇಂದ್ರ ಸರ್ಕಾರದ ಕೃಷಿ ಮಾರ್ಗಸೂಚಿಗಳ ಅಡಿಯಲ್ಲಿ ಭಾರತದಾದ್ಯಂತ ಲಭ್ಯವಿದೆ.'
-            : 'Available across India under Central Government agricultural guidelines.'
+          trServerTemplate(
+            lang,
+            'Available across India under Central Government agricultural guidelines.',
+            undefined,
+            'केंद्र सरकार के कृषि दिशानिर्देशों के तहत पूरे भारत में उपलब्ध।',
+            'ಕೇಂದ್ರ ಸರ್ಕಾರದ ಕೃಷಿ ಮಾರ್ಗಸೂಚಿಗಳ ಅಡಿಯಲ್ಲಿ ಭಾರತದಾದ್ಯಂತ ಲಭ್ಯವಿದೆ.'
+          )
         );
       }
 
@@ -972,11 +1060,13 @@ function buildRecommendations(
         score += 3;
         const locCat = localizeFarmerCategory(category, lang);
         reasons.push(
-          lang === 'hi'
-            ? `${locCat} किसानों को प्राथमिकता देती है।`
-            : lang === 'kn'
-            ? `${locCat} ರೈತರಿಗೆ ಆದ್ಯತೆ ನೀಡುತ್ತದೆ.`
-            : `Prioritizes ${category} farmers.`
+          trServerTemplate(
+            lang,
+            'Prioritizes {{category}} farmers.',
+            { category: locCat },
+            `${locCat} किसानों को प्राथमिकता देती है।`,
+            `${locCat} ರೈತರಿಗೆ ಆದ್ಯತೆ ನೀಡುತ್ತದೆ.`
+          )
         );
       }
 
@@ -985,21 +1075,25 @@ function buildRecommendations(
         if (landAcres > 0 && scheme.slug === 'pm-kisan') {
           score += 3;
           reasons.push(
-            lang === 'hi'
-              ? `कृषि भूमि (${landAcres} एकड़) भू-स्वामी आय सहायता के अनुरूप है।`
-              : lang === 'kn'
-              ? `ಸಾಗುವಳಿ ಭೂಮಿ (${landAcres} ಎಕರೆ) ಭೂಮಾಲೀಕರ ಆದಾಯ ಬೆಂಬಲಕ್ಕೆ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.`
-              : `Cultivable landholding (${landAcres} acres) aligns with landholder income support.`
+            trServerTemplate(
+              lang,
+              'Cultivable landholding ({{acres}} acres) aligns with landholder income support.',
+              { acres: landAcres },
+              `कृषि भूमि (${landAcres} एकड़) भू-स्वामी आय सहायता के अनुरूप है।`,
+              `ಸಾಗುವಳಿ ಭೂಮಿ (${landAcres} ಎಕರೆ) ಭೂಮಾಲೀಕರ ಆದಾಯ ಬೆಂಬಲಕ್ಕೆ ಹೊಂದಿಕೆಯಾಗುತ್ತದೆ.`
+            )
           );
         }
         if (landAcres <= 5 && scheme.slug === 'kcc') {
           score += 2;
           reasons.push(
-            lang === 'hi'
-              ? 'लघु एवं सीमांत जोत के लिए इनपुट और उपकरण लागत कम करने हेतु उपयुक्त।'
-              : lang === 'kn'
-              ? 'ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ಹಿಡುವಳಿಗಳಿಗೆ ಇನ್‌ಪುಟ್ ಮತ್ತು ಉಪಕರಣ ವೆಚ್ಚ ಕಡಿಮೆ ಮಾಡಲು ವಿನ್ಯಾಸಗೊಳಿಸಲಾಗಿದೆ.'
-              : 'Designed to lower input and equipment costs for small & marginal holdings.'
+            trServerTemplate(
+              lang,
+              'Designed to lower input and equipment costs for small & marginal holdings.',
+              undefined,
+              'लघु एवं सीमांत जोत के लिए इनपुट और उपकरण लागत कम करने हेतु उपयुक्त।',
+              'ಸಣ್ಣ ಮತ್ತು ಅತಿ ಸಣ್ಣ ಹಿಡುವಳಿಗಳಿಗೆ ಇನ್‌ಪುಟ್ ಮತ್ತು ಉಪಕರಣ ವೆಚ್ಚ ಕಡಿಮೆ ಮಾಡಲು ವಿನ್ಯಾಸಗೊಳಿಸಲಾಗಿದೆ.'
+            )
           );
         }
       }
@@ -1011,11 +1105,13 @@ function buildRecommendations(
       ) {
         score += 4;
         reasons.push(
-          lang === 'hi'
-            ? 'वर्षा आधारित जल संचयन, सूक्ष्म सिंचाई और फसल जोखिम सुरक्षा का समर्थन करती है।'
-            : lang === 'kn'
-            ? 'ಮಳೆಯಾಧಾರಿತ ಜಲ ಸಂಗ್ರಹಣೆ, ಸೂಕ್ಷ್ಮ ನೀರಾವರಿ ಮತ್ತು ಬೆಳೆ ಅಪಾಯ ರಕ್ಷಣೆಯನ್ನು ಬೆಂಬಲಿಸುತ್ತದೆ.'
-            : 'Supports rainfed water harvesting, micro-irrigation, and crop risk protection.'
+          trServerTemplate(
+            lang,
+            'Supports rainfed water harvesting, micro-irrigation, and crop risk protection.',
+            undefined,
+            'वर्षा आधारित जल संचयन, सूक्ष्म सिंचाई और फसल जोखिम सुरक्षा का समर्थन करती है।',
+            'ಮಳೆಯಾಧಾರಿತ ಜಲ ಸಂಗ್ರಹಣೆ, ಸೂಕ್ಷ್ಮ ನೀರಾವರಿ ಮತ್ತು ಬೆಳೆ ಅಪಾಯ ರಕ್ಷಣೆಯನ್ನು ಬೆಂಬಲಿಸುತ್ತದೆ.'
+          )
         );
       }
       if (
@@ -1024,41 +1120,53 @@ function buildRecommendations(
       ) {
         score += 4;
         reasons.push(
-          lang === 'hi'
-            ? 'सोलर पावर या सूक्ष्म सिंचाई सब्सिडी के माध्यम से बोरवेल/पंप सिंचाई को मजबूत बनाती है।'
-            : lang === 'kn'
-            ? 'ಸೌರಶಕ್ತಿ ಅಥವಾ ಸೂಕ್ಷ್ಮ ನೀರಾವರಿ ಸಬ್ಸಿಡಿ ಮೂಲಕ ಬೋರ್‌ವೆಲ್/ಪಂಪ್ ನೀರಾವರಿಗೆ ಪೂರಕವಾಗಿದೆ.'
-            : 'Complements borewell/pump irrigation through solar power or micro-irrigation subsidies.'
+          trServerTemplate(
+            lang,
+            'Complements borewell/pump irrigation through solar power or micro-irrigation subsidies.',
+            undefined,
+            'सोलर पावर या सूक्ष्म सिंचाई सब्सिडी के माध्यम से बोरवेल/पंप सिंचाई को मजबूत बनाती है।',
+            'ಸೌರಶಕ್ತಿ ಅಥವಾ ಸೂಕ್ಷ್ಮ ನೀರಾವರಿ ಸಬ್ಸಿಡಿ ಮೂಲಕ ಬೋರ್‌ವೆಲ್/ಪಂಪ್ ನೀರಾವರಿಗೆ ಪೂರಕವಾಗಿದೆ.'
+          )
         );
       }
       if (crop && (scheme.slug === 'pmfby' || scheme.slug === 'soil-health-card' || scheme.slug === 'kcc')) {
         score += 2;
+        const locCrop =
+          lang === 'en'
+            ? profile.mainCrop!
+            : translationMemoryCache[lang].get(profile.mainCrop!.trim()) || profile.mainCrop!;
         reasons.push(
-          lang === 'hi'
-            ? `${profile.mainCrop} के लिए मौसमी खेती, मृदा पोषक योजना और जोखिम कवरेज में सहायक।`
-            : lang === 'kn'
-            ? `${profile.mainCrop} ಬೆಳೆಗೆ ಕಾಲೋಚಿತ ಸಾಗುವಳಿ, ಮಣ್ಣಿನ ಪೋಷಕಾಂಶ ಯೋಜನೆ ಮತ್ತು ಅಪಾಯ ರಕ್ಷಣೆಗೆ ಬೆಂಬಲ.`
-            : `Supports seasonal cultivation, soil nutrient planning, and risk coverage for ${profile.mainCrop}.`
+          trServerTemplate(
+            lang,
+            'Supports seasonal cultivation, soil nutrient planning, and risk coverage for {{crop}}.',
+            { crop: locCrop },
+            `${locCrop} के लिए मौसमी खेती, मृदा पोषक योजना और जोखिम कवरेज में सहायक।`,
+            `${locCrop} ಬೆಳೆಗೆ ಕಾಲೋಚಿತ ಸಾಗುವಳಿ, ಮಣ್ಣಿನ ಪೋಷಕಾಂಶ ಯೋಜನೆ ಮತ್ತು ಅಪಾಯ ರಕ್ಷಣೆಗೆ ಬೆಂಬಲ.`
+          )
         );
       }
       if (farmingType.includes('organic') && scheme.slug === 'soil-health-card') {
         score += 2;
         reasons.push(
-          lang === 'hi'
-            ? 'जैविक खेती के लिए जैविक कार्बन और मिट्टी की उर्वरता की निगरानी में मदद करती है।'
-            : lang === 'kn'
-            ? 'ಸಾವಯವ ಕೃಷಿಗಾಗಿ ಸಾವಯವ ಇಂಗಾಲ ಮತ್ತು ಮಣ್ಣಿನ ಫಲವತ್ತತೆಯನ್ನು ಮೇಲ್ವಿಚಾರಣೆ ಮಾಡಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ.'
-            : 'Helps monitor organic carbon and soil fertility for organic cultivation.'
+          trServerTemplate(
+            lang,
+            'Helps monitor organic carbon and soil fertility for organic cultivation.',
+            undefined,
+            'जैविक खेती के लिए जैविक कार्बन और मिट्टी की उर्वरता की निगरानी में मदद करती है।',
+            'ಸಾವಯವ ಕೃಷಿಗಾಗಿ ಸಾವಯವ ಇಂಗಾಲ ಮತ್ತು ಮಣ್ಣಿನ ಫಲವತ್ತತೆಯನ್ನು ಮೇಲ್ವಿಚಾರಣೆ ಮಾಡಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ.'
+          )
         );
       }
 
       if (reasons.length === 0) {
         reasons.push(
-          lang === 'hi'
-            ? 'समीक्षा करने योग्य सामान्य कृषि सहायता योजना।'
-            : lang === 'kn'
-            ? 'ಪರಿಶೀಲಿಸಲು ಯೋಗ್ಯವಾದ ಸಾಮಾನ್ಯ ಕೃಷಿ ಬೆಂಬಲ ಯೋಜನೆ.'
-            : 'General agricultural support scheme worth reviewing.'
+          trServerTemplate(
+            lang,
+            'General agricultural support scheme worth reviewing.',
+            undefined,
+            'समीक्षा करने योग्य सामान्य कृषि सहायता योजना।',
+            'ಪರಿಶೀಲಿಸಲು ಯೋಗ್ಯವಾದ ಸಾಮಾನ್ಯ ಕೃಷಿ ಬೆಂಬಲ ಯೋಜನೆ.'
+          )
         );
       }
 
@@ -1238,12 +1346,14 @@ app.post('/api/eligibility/check', optionalAuth, async (req: AuthRequest, res) =
           ...singleResult.reasons,
           ...singleResult.missingFields,
           ...singleResult.notes,
-        ];
-        const trMap = await translateBatchServerSafe(lang, toTr);
-        singleResult.headline = trMap[singleResult.headline] || singleResult.headline;
-        singleResult.reasons = singleResult.reasons.map((r) => trMap[r] || r);
-        singleResult.missingFields = singleResult.missingFields.map((f) => trMap[f] || f);
-        singleResult.notes = singleResult.notes.map((n) => trMap[n] || n);
+        ].filter((s) => hasWrongIndianScript(s, lang) || !hasTargetRegionalScript(s, lang));
+        if (toTr.length > 0) {
+          const trMap = await translateBatchServerSafe(lang, toTr);
+          singleResult.headline = trMap[singleResult.headline] || singleResult.headline;
+          singleResult.reasons = singleResult.reasons.map((r) => trMap[r] || r);
+          singleResult.missingFields = singleResult.missingFields.map((f) => trMap[f] || f);
+          singleResult.notes = singleResult.notes.map((n) => trMap[n] || n);
+        }
       }
       return res.json({
         results: [singleResult],
@@ -1293,11 +1403,15 @@ app.get('/api/recommendations', requireAuth, async (req: AuthRequest, res) => {
 
     const allSchemes = await db.select().from(schemes);
     const recommendations = buildRecommendations(allSchemes, profile ?? null, lang);
-    if (lang !== 'en' && lang !== 'hi' && lang !== 'kn') {
-      const uniqueReasons = Array.from(new Set(recommendations.flatMap((r) => r.reasons)));
-      const trMap = await translateBatchServerSafe(lang, uniqueReasons);
-      for (const rec of recommendations) {
-        rec.reasons = rec.reasons.map((r) => trMap[r] || r);
+    if (lang !== 'en') {
+      const uniqueReasons = Array.from(new Set(recommendations.flatMap((r) => r.reasons))).filter(
+        (s) => hasWrongIndianScript(s, lang) || !hasTargetRegionalScript(s, lang)
+      );
+      if (uniqueReasons.length > 0) {
+        const trMap = await translateBatchServerSafe(lang, uniqueReasons);
+        for (const rec of recommendations) {
+          rec.reasons = rec.reasons.map((r) => trMap[r] || r);
+        }
       }
     }
 
@@ -1361,57 +1475,77 @@ function buildWeatherAdvisories(
     guidance: string;
   }> = [];
 
-  const sprayTitle =
-    lang === 'hi' ? 'पर्णीय छिड़काव' : lang === 'kn' ? 'ಎಲೆ ಸಿಂಪಡಣೆ' : 'Foliar Spraying';
-  const irrTitle =
-    lang === 'hi' ? 'सिंचाई समय' : lang === 'kn' ? 'ನೀರಾವರಿ ಸಮಯ' : 'Irrigation Timing';
-  const harvestTitle =
-    lang === 'hi' ? 'कटाई एवं सुखाना' : lang === 'kn' ? 'ಕೊಯ್ಲು ಮತ್ತು ಒಣಗಿಸುವಿಕೆ' : 'Harvest & Drying';
+  const sprayTitle = trServerTemplate(
+    lang,
+    'Foliar Spraying',
+    undefined,
+    'पर्णीय छिड़काव',
+    'ಎಲೆ ಸಿಂಪಡಣೆ'
+  );
+  const irrTitle = trServerTemplate(
+    lang,
+    'Irrigation Timing',
+    undefined,
+    'सिंचाई समय',
+    'ನೀರಾವರಿ ಸಮಯ'
+  );
+  const harvestTitle = trServerTemplate(
+    lang,
+    'Harvest & Drying',
+    undefined,
+    'कटाई एवं सुखाना',
+    'ಕೊಯ್ಲು ಮತ್ತು ಒಣಗಿಸುವಿಕೆ'
+  );
 
   // 1. Spraying Window
   if (thunderstormProbability >= 30 || rainProbability >= 50 || precipitationMm >= 1) {
     advisories.push({
       activity: sprayTitle,
       status: 'Avoid',
-      guidance:
-        lang === 'hi'
-          ? `वर्षा या तूफान की संभावना (${rainProbability}%) छिड़काव को धो सकती है और दवा व्यर्थ हो सकती है।`
-          : lang === 'kn'
-          ? `ಮಳೆ ಅಥವಾ ಬಿರುಗಾಳಿ ಸಾಧ್ಯತೆ (${rainProbability}%) ಸಿಂಪಡಣೆಯನ್ನು ತೊಳೆದು ಹಾಕಬಹುದು.`
-          : `Rain or storm probability (${rainProbability}%) may wash off sprays and waste inputs.`,
+      guidance: trServerTemplate(
+        lang,
+        'Rain or storm probability ({{pct}}%) may wash off sprays and waste inputs.',
+        { pct: rainProbability },
+        `वर्षा या तूफान की संभावना (${rainProbability}%) छिड़काव को धो सकती है और दवा व्यर्थ हो सकती है।`,
+        `ಮಳೆ ಅಥವಾ ಬಿರುಗಾಳಿ ಸಾಧ್ಯತೆ (${rainProbability}%) ಸಿಂಪಡಣೆಯನ್ನು ತೊಳೆದು ಹಾಕಬಹುದು.`
+      ),
     });
   } else if ((windSpeedKmh ?? 0) > 15) {
+    const spd = Math.round(windSpeedKmh!);
     advisories.push({
       activity: sprayTitle,
       status: 'Avoid',
-      guidance:
-        lang === 'hi'
-          ? `तेज़ हवा (${Math.round(windSpeedKmh!)} किमी/घंटा) से दवा के बहाव का जोखिम बढ़ता है। शांत समय की प्रतीक्षा करें।`
-          : lang === 'kn'
-          ? `ಗಾಳಿಯ ವೇಗ (${Math.round(windSpeedKmh!)} km/h) ರಾಸಾಯನಿಕ ಚದುರುವ ಅಪಾಯವನ್ನು ಹೆಚ್ಚಿಸುತ್ತದೆ. ಶಾಂತ ಸಮಯಕ್ಕಾಗಿ ಕಾಯಿರಿ.`
-          : `Wind speed (${Math.round(windSpeedKmh!)} km/h) increases chemical drift risk. Wait for calm hours.`,
+      guidance: trServerTemplate(
+        lang,
+        'Wind speed ({{speed}} km/h) increases chemical drift risk. Wait for calm hours.',
+        { speed: spd },
+        `तेज़ हवा (${spd} किमी/घंटा) से दवा के बहाव का जोखिम बढ़ता है। शांत समय की प्रतीक्षा करें।`,
+        `ಗಾಳಿಯ ವೇಗ (${spd} km/h) ರಾಸಾಯನಿಕ ಚದುರುವ ಅಪಾಯವನ್ನು ಹೆಚ್ಚಿಸುತ್ತದೆ. ಶಾಂತ ಸಮಯಕ್ಕಾಗಿ ಕಾಯಿರಿ.`
+      ),
     });
   } else if ((windSpeedKmh ?? 0) >= 10 || (temperatureC ?? 25) >= 34 || (uvIndex ?? 0) >= 8) {
     advisories.push({
       activity: sprayTitle,
       status: 'Caution',
-      guidance:
-        lang === 'hi'
-          ? 'मध्यम हवा या दोपहर की गर्मी — छिड़काव सुबह जल्दी (6–9 बजे) या देर शाम को करें।'
-          : lang === 'kn'
-          ? 'ಮಧ್ಯಮ ಗಾಳಿ ಅಥವಾ ಮಧ್ಯಾಹ್ನದ ಬಿಸಿಲು — ಬೆಳಿಗ್ಗೆ ಬೇಗ (6–9 AM) ಅಥವಾ ಸಂಜೆ ಸಿಂಪಡಣೆ ಮಾಡಿ.'
-          : 'Moderate breeze or midday heat — schedule spraying early morning (6–9 AM) or late evening.',
+      guidance: trServerTemplate(
+        lang,
+        'Moderate breeze or midday heat — schedule spraying early morning (6–9 AM) or late evening.',
+        undefined,
+        'मध्यम हवा या दोपहर की गर्मी — छिड़काव सुबह जल्दी (6–9 बजे) या देर शाम को करें।',
+        'ಮಧ್ಯಮ ಗಾಳಿ ಅಥವಾ ಮಧ್ಯಾಹ್ನದ ಬಿಸಿಲು — ಬೆಳಿಗ್ಗೆ ಬೇಗ (6–9 AM) ಅಥವಾ ಸಂಜೆ ಸಿಂಪಡಣೆ ಮಾಡಿ.'
+      ),
     });
   } else {
     advisories.push({
       activity: sprayTitle,
       status: 'Optimal',
-      guidance:
-        lang === 'hi'
-          ? 'शांत हवा और साफ मौसम छिड़काव या ड्रोन उपयोग के लिए सुरक्षित समय प्रदान करते हैं।'
-          : lang === 'kn'
-          ? 'ಶಾಂತ ಗಾಳಿ ಮತ್ತು ಶುಭ್ರ ಆಕಾಶವು ಸಿಂಪಡಣೆ ಅಥವಾ ಡ್ರೋನ್ ಬಳಕೆಗೆ ಸುರಕ್ಷಿತ ಸಮಯವನ್ನು ನೀಡುತ್ತದೆ.'
-          : 'Calm wind and dry skies provide a safe window for spraying or drone application.',
+      guidance: trServerTemplate(
+        lang,
+        'Calm wind and dry skies provide a safe window for spraying or drone application.',
+        undefined,
+        'शांत हवा और साफ मौसम छिड़काव या ड्रोन उपयोग के लिए सुरक्षित समय प्रदान करते हैं।',
+        'ಶಾಂತ ಗಾಳಿ ಮತ್ತು ಶುಭ್ರ ಆಕಾಶವು ಸಿಂಪಡಣೆ ಅಥವಾ ಡ್ರೋನ್ ಬಳಕೆಗೆ ಸುರಕ್ಷಿತ ಸಮಯವನ್ನು ನೀಡುತ್ತದೆ.'
+      ),
     });
   }
 
@@ -1420,45 +1554,49 @@ function buildWeatherAdvisories(
     advisories.push({
       activity: irrTitle,
       status: 'Avoid',
-      guidance:
-        lang === 'hi'
-          ? `बारिश की प्रबल संभावना (${rainProbability}%) — जलभराव से बचने के लिए पंप सिंचाई रोकें।`
-          : lang === 'kn'
-          ? `ಹೆಚ್ಚಿನ ಮಳೆ ಸಾಧ್ಯತೆ (${rainProbability}%) — ನೀರು ನಿಲ್ಲುವುದನ್ನು ತಪ್ಪಿಸಲು ಪಂಪ್ ನೀರಾವರಿ ನಿಲ್ಲಿಸಿ.`
-          : `Strong rain chance (${rainProbability}%) — pause pump irrigation to prevent waterlogging.`,
+      guidance: trServerTemplate(
+        lang,
+        'Strong rain chance ({{pct}}%) — pause pump irrigation to prevent waterlogging.',
+        { pct: rainProbability },
+        `बारिश की प्रबल संभावना (${rainProbability}%) — जलभराव से बचने के लिए पंप सिंचाई रोकें।`,
+        `ಹೆಚ್ಚಿನ ಮಳೆ ಸಾಧ್ಯತೆ (${rainProbability}%) — ನೀರು ನಿಲ್ಲುವುದನ್ನು ತಪ್ಪಿಸಲು ಪಂಪ್ ನೀರಾವರಿ ನಿಲ್ಲಿಸಿ.`
+      ),
     });
   } else if (rainProbability >= 35) {
     advisories.push({
       activity: irrTitle,
       status: 'Caution',
-      guidance:
-        lang === 'hi'
-          ? 'छिटपुट बौछारें संभव — बोरवेल या नहर से सिंचाई से पहले जड़ क्षेत्र की नमी जांचें।'
-          : lang === 'kn'
-          ? 'ಚದುರಿದ ಮಳೆ ಸಾಧ್ಯತೆ — ಬೋರ್‌ವೆಲ್ ಅಥವಾ ಕಾಲುವೆ ನೀರು ಹರಿಸುವ ಮೊದಲು ಬೇರಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.'
-          : 'Scattered showers possible — check root moisture before running borewell or canal water.',
+      guidance: trServerTemplate(
+        lang,
+        'Scattered showers possible — check root moisture before running borewell or canal water.',
+        undefined,
+        'छिटपुट बौछारें संभव — बोरवेल या नहर से सिंचाई से पहले जड़ क्षेत्र की नमी जांचें।',
+        'ಚದುರಿದ ಮಳೆ ಸಾಧ್ಯತೆ — ಬೋರ್‌ವೆಲ್ ಅಥವಾ ಕಾಲುವೆ ನೀರು ಹರಿಸುವ ಮೊದಲು ಬೇರಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.'
+      ),
     });
   } else if ((temperatureC ?? 25) >= 33 || (humidity ?? 55) <= 35) {
     advisories.push({
       activity: irrTitle,
       status: 'Optimal',
-      guidance:
-        lang === 'hi'
-          ? 'आज अधिक वाष्पीकरण — नई और फूल वाली फसलों के लिए ड्रिप या शाम की सिंचाई को प्राथमिकता दें।'
-          : lang === 'kn'
-          ? 'ಇಂದು ಹೆಚ್ಚು ಆವಿಯಾಗುವಿಕೆ — ಎಳೆಯ ಮತ್ತು ಹೂಬಿಡುವ ಬೆಳೆಗಳಿಗೆ ಹನಿ ನೀರಾವರಿ ಅಥವಾ ಸಂಜೆ ನೀರಾವರಿಗೆ ಆದ್ಯತೆ ನೀಡಿ.'
-          : 'High evaporation today — prioritize drip or evening irrigation for young and flowering crops.',
+      guidance: trServerTemplate(
+        lang,
+        'High evaporation today — prioritize drip or evening irrigation for young and flowering crops.',
+        undefined,
+        'आज अधिक वाष्पीकरण — नई और फूल वाली फसलों के लिए ड्रिप या शाम की सिंचाई को प्राथमिकता दें।',
+        'ಇಂದು ಹೆಚ್ಚು ಆವಿಯಾಗುವಿಕೆ — ಎಳೆಯ ಮತ್ತು ಹೂಬಿಡುವ ಬೆಳೆಗಳಿಗೆ ಹನಿ ನೀರಾವರಿ ಅಥವಾ ಸಂಜೆ ನೀರಾವರಿಗೆ ಆದ್ಯತೆ ನೀಡಿ.'
+      ),
     });
   } else {
     advisories.push({
       activity: irrTitle,
       status: 'Optimal',
-      guidance:
-        lang === 'hi'
-          ? 'संतुलित नमी की आवश्यकता — अपनी सामान्य ड्रिप या फसल-अवस्था सिंचाई चक्र का पालन करें।'
-          : lang === 'kn'
-          ? 'ಸ್ಥಿರ ತೇವಾಂಶದ ಅಗತ್ಯವಿದೆ — ನಿಮ್ಮ ಸಾಮಾನ್ಯ ಹನಿ ಅಥವಾ ಬೆಳೆ ಹಂತದ ನೀರಾವರಿ ಚಕ್ರವನ್ನು ಅನುಸರಿಸಿ.'
-          : 'Steady moisture demand — follow your normal drip or crop-stage irrigation cycle.',
+      guidance: trServerTemplate(
+        lang,
+        'Steady moisture demand — follow your normal drip or crop-stage irrigation cycle.',
+        undefined,
+        'संतुलित नमी की आवश्यकता — अपनी सामान्य ड्रिप या फसल-अवस्था सिंचाई चक्र का पालन करें।',
+        'ಸ್ಥಿರ ತೇವಾಂಶದ ಅಗತ್ಯವಿದೆ — ನಿಮ್ಮ ಸಾಮಾನ್ಯ ಹನಿ ಅಥವಾ ಬೆಳೆ ಹಂತದ ನೀರಾವರಿ ಚಕ್ರವನ್ನು ಅನುಸರಿಸಿ.'
+      ),
     });
   }
 
@@ -1467,45 +1605,49 @@ function buildWeatherAdvisories(
     advisories.push({
       activity: harvestTitle,
       status: 'Avoid',
-      guidance:
-        lang === 'hi'
-          ? 'गीले मौसम की संभावना — कटाई/थ्रेसिंग टालें और काटे गए अनाज को ढककर रखें।'
-          : lang === 'kn'
-          ? 'ಒದ್ದೆಯಾದ ಹವಾಮಾನ ನಿರೀಕ್ಷಿತ — ಕೊಯ್ಲು/ಒಕ್ಕಣೆಯನ್ನು ಮುಂದೂಡಿ ಮತ್ತು ಕೊಯ್ಲು ಮಾಡಿದ ಧಾನ್ಯವನ್ನು ಮುಚ್ಚಿಡಿ.'
-          : 'Wet weather expected — postpone harvesting/threshing and keep harvested grain covered.',
+      guidance: trServerTemplate(
+        lang,
+        'Wet weather expected — postpone harvesting/threshing and keep harvested grain covered.',
+        undefined,
+        'गीले मौसम की संभावना — कटाई/थ्रेसिंग टालें और काटे गए अनाज को ढककर रखें।',
+        'ಒದ್ದೆಯಾದ ಹವಾಮಾನ ನಿರೀಕ್ಷಿತ — ಕೊಯ್ಲು/ಒಕ್ಕಣೆಯನ್ನು ಮುಂದೂಡಿ ಮತ್ತು ಕೊಯ್ಲು ಮಾಡಿದ ಧಾನ್ಯವನ್ನು ಮುಚ್ಚಿಡಿ.'
+      ),
     });
   } else if (rainProbability >= 30 || (humidity ?? 50) >= 82) {
     advisories.push({
       activity: harvestTitle,
       status: 'Caution',
-      guidance:
-        lang === 'hi'
-          ? 'उच्च आर्द्रता या बादल — उपज को धूप में सुखाने से पहले स्थानीय मौसम पर नज़र रखें।'
-          : lang === 'kn'
-          ? 'ಹೆಚ್ಚಿನ ತೇವಾಂಶ ಅಥವಾ ಮೋಡ — ಬೆಳೆಯನ್ನು ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸುವ ಮೊದಲು ಸ್ಥಳೀಯ ಆಕಾಶವನ್ನು ಗಮನಿಸಿ.'
-          : 'High humidity or passing clouds — watch local sky closely before sun-drying produce.',
+      guidance: trServerTemplate(
+        lang,
+        'High humidity or passing clouds — watch local sky closely before sun-drying produce.',
+        undefined,
+        'उच्च आर्द्रता या बादल — उपज को धूप में सुखाने से पहले स्थानीय मौसम पर नज़र रखें।',
+        'ಹೆಚ್ಚಿನ ತೇವಾಂಶ ಅಥವಾ ಮೋಡ — ಬೆಳೆಯನ್ನು ಬಿಸಿಲಿನಲ್ಲಿ ಒಣಗಿಸುವ ಮೊದಲು ಸ್ಥಳೀಯ ಆಕಾಶವನ್ನು ಗಮನಿಸಿ.'
+      ),
     });
   } else if ((uvIndex ?? 0) >= 8 || (temperatureC ?? 25) >= 37) {
     advisories.push({
       activity: harvestTitle,
       status: 'Caution',
-      guidance:
-        lang === 'hi'
-          ? 'दोपहर में तेज गर्मी/UV — भारी खेत कार्य सुबह 11 बजे से पहले करें और पशुओं को छाया में रखें।'
-          : lang === 'kn'
-          ? 'ಮಧ್ಯಾಹ್ನದ ತೀವ್ರ ಬಿಸಿಲು/UV — ಭಾರೀ ಹೊಲದ ಕೆಲಸವನ್ನು ಬೆಳಿಗ್ಗೆ 11 ಗಂಟೆಯೊಳಗೆ ಪೂರ್ಣಗೊಳಿಸಿ ಮತ್ತು ಜಾನುವಾರುಗಳಿಗೆ ನೆರಳು ನೀಡಿ.'
-          : 'Strong midday heat/UV — schedule heavy field labour before 11 AM and shade livestock.',
+      guidance: trServerTemplate(
+        lang,
+        'Strong midday heat/UV — schedule heavy field labour before 11 AM and shade livestock.',
+        undefined,
+        'दोपहर में तेज गर्मी/UV — भारी खेत कार्य सुबह 11 बजे से पहले करें और पशुओं को छाया में रखें।',
+        'ಮಧ್ಯಾಹ್ನದ ತೀವ್ರ ಬಿಸಿಲು/UV — ಭಾರೀ ಹೊಲದ ಕೆಲಸವನ್ನು ಬೆಳಿಗ್ಗೆ 11 ಗಂಟೆಯೊಳಗೆ ಪೂರ್ಣಗೊಳಿಸಿ ಮತ್ತು ಜಾನುವಾರುಗಳಿಗೆ ನೆರಳು ನೀಡಿ.'
+      ),
     });
   } else {
     advisories.push({
       activity: harvestTitle,
       status: 'Optimal',
-      guidance:
-        lang === 'hi'
-          ? 'बुवाई, निराई, कटाई और अनाज सुखाने के लिए साफ एवं शुष्क कार्य परिस्थितियां उपयुक्त हैं।'
-          : lang === 'kn'
-          ? 'ಬಿತ್ತನೆ, ಕಳೆ ತೆಗೆಯುವುದು, ಕೊಯ್ಲು ಮತ್ತು ಧಾನ್ಯ ಒಣಗಿಸಲು ಶುಭ್ರ, ಒಣ ಹವಾಮಾನ ಸೂಕ್ತವಾಗಿದೆ.'
-          : 'Clear, dry working conditions suited for sowing, weeding, harvesting, and grain drying.',
+      guidance: trServerTemplate(
+        lang,
+        'Clear, dry working conditions suited for sowing, weeding, harvesting, and grain drying.',
+        undefined,
+        'बुवाई, निराई, कटाई और अनाज सुखाने के लिए साफ एवं शुष्क कार्य परिस्थितियां उपयुक्त हैं।',
+        'ಬಿತ್ತನೆ, ಕಳೆ ತೆಗೆಯುವುದು, ಕೊಯ್ಲು ಮತ್ತು ಧಾನ್ಯ ಒಣಗಿಸಲು ಶುಭ್ರ, ಒಣ ಹವಾಮಾನ ಸೂಕ್ತವಾಗಿದೆ.'
+      ),
     });
   }
 
@@ -3198,11 +3340,7 @@ async function fetchOpenWeatherReport(opts: {
       }),
       dayName:
         idx === 0
-          ? lang === 'hi'
-            ? 'आज'
-            : lang === 'kn'
-            ? 'ಇಂದು'
-            : 'Today'
+          ? trServerTemplate(lang, 'Today', undefined, 'आज', 'ಇಂದು')
           : formatSafeDate(d.dt, { weekday: 'short', timeZone: 'UTC' }),
       conditionText: d.conditionText,
       iconUri: d.iconUri,
@@ -3229,7 +3367,7 @@ async function fetchOpenWeatherReport(opts: {
         windDirection,
         rainProbability,
         precipitationMm,
-        uvIndex: null,
+        uvIndex: null as number | null,
         cloudCover,
         thunderstormProbability,
         conditionText,
@@ -3254,13 +3392,12 @@ function describeWmoWeatherCode(code?: number, lang: SupportedLang = 'en'): stri
     { match: (c) => c >= 80 && c <= 82, en: 'Rain showers', hi: 'बारिश की बौछारें', kn: 'ಮಳೆಯ ಸುರಿಮಳೆ' },
     { match: (c) => c >= 95, en: 'Thunderstorm', hi: 'आंधी-तूफान', kn: 'ಗುಡುಗು ಸಹಿತ ಮಳೆ' },
   ];
-  const lookupLang: 'en' | 'hi' | 'kn' = lang === 'hi' || lang === 'kn' ? lang : 'en';
   if (code === undefined || code === null) {
-    return lookupLang === 'hi' ? 'साफ' : lookupLang === 'kn' ? 'ಶುಭ್ರ' : 'Clear';
+    return trServerTemplate(lang, 'Clear', undefined, 'साफ', 'ಶುಭ್ರ');
   }
   const hit = table.find((row) => row.match(code));
-  if (hit) return hit[lookupLang];
-  return lookupLang === 'hi' ? 'सामान्य मौसम' : lookupLang === 'kn' ? 'ಸಾಮಾನ್ಯ ಹವಾಮಾನ' : 'Fair';
+  if (hit) return trServerTemplate(lang, hit.en, undefined, hit.hi, hit.kn);
+  return trServerTemplate(lang, 'Fair', undefined, 'सामान्य मौसम', 'ಸಾಮಾನ್ಯ ಹವಾಮಾನ');
 }
 
 async function fetchOpenMeteoReport(opts: {
@@ -3373,7 +3510,7 @@ async function fetchOpenMeteoReport(opts: {
       timeLabel: `${hr12} ${suffix}`,
       temperatureC: data.hourly?.temperature_2m?.[idx] ?? null,
       conditionText: describeWmoWeatherCode(data.hourly?.weather_code?.[idx], lang),
-      iconUri: null,
+      iconUri: null as string | null,
       rainProbability: data.hourly?.precipitation_probability?.[idx] ?? 0,
       windKmh:
         typeof data.hourly?.wind_speed_10m?.[idx] === 'number'
@@ -3395,11 +3532,7 @@ async function fetchOpenMeteoReport(opts: {
     const dt = new Date(`${dStr}T00:00:00Z`);
     const dayName =
       idx === 0
-        ? lang === 'hi'
-          ? 'आज'
-          : lang === 'kn'
-          ? 'ಇಂದು'
-          : 'Today'
+        ? trServerTemplate(lang, 'Today', undefined, 'आज', 'ಇಂದು')
         : formatSafeDate(dt, { weekday: 'short', timeZone: 'UTC' });
     const dateLabel = formatSafeDate(dt, {
       day: 'numeric',
@@ -3411,7 +3544,7 @@ async function fetchOpenMeteoReport(opts: {
       dateLabel,
       dayName,
       conditionText: describeWmoWeatherCode(data.daily?.weather_code?.[idx], lang),
-      iconUri: null,
+      iconUri: null as string | null,
       maxTempC: data.daily?.temperature_2m_max?.[idx] ?? null,
       minTempC: data.daily?.temperature_2m_min?.[idx] ?? null,
       rainProbability: data.daily?.precipitation_probability_max?.[idx] ?? 0,
@@ -3439,18 +3572,32 @@ async function fetchOpenMeteoReport(opts: {
         windDirection,
         rainProbability,
         precipitationMm,
-        uvIndex,
+        uvIndex: uvIndex as number | null,
         cloudCover,
         thunderstormProbability,
         conditionText,
-        iconUri: null,
+        iconUri: null as string | null,
       },
       advisories,
       hourly,
       daily,
-    },
+    } satisfies ServerWeatherReport,
   };
 }
+
+type ServerWeatherReport = Extract<
+  Awaited<ReturnType<typeof fetchOpenWeatherReport>>,
+  { ok: true }
+>['report'];
+
+// Short-lived (5 min) meteorological cache keyed by coordinates so language switches never re-fetch external weather APIs
+const weatherBaseReportCache = new Map<
+  string,
+  CacheEntry<{
+    report: ServerWeatherReport;
+    source: 'owm' | 'meteo';
+  }>
+>();
 
 // Weather & Local Forecast via Nominatim Geocoding + OpenWeatherMap / Open-Meteo
 app.get('/api/weather', async (req, res) => {
@@ -3480,38 +3627,122 @@ app.get('/api/weather', async (req, res) => {
       return res.status(geo.status).json({ error: geo.error });
     }
 
-    let finalReport:
-      | Awaited<ReturnType<typeof fetchOpenWeatherReport>>['report']
-      | Awaited<ReturnType<typeof fetchOpenMeteoReport>>['report']
-      | null = null;
+    const wCacheKey = `${geo.latitude.toFixed(3)},${geo.longitude.toFixed(3)}`;
+    const cachedWeather = weatherBaseReportCache.get(wCacheKey);
+    let baseReport: ServerWeatherReport | null = null;
 
-    if (owmKey) {
-      const owmResult = await fetchOpenWeatherReport({
-        owmKey,
-        latitude: geo.latitude,
-        longitude: geo.longitude,
+    if (cachedWeather && cachedWeather.expiresAt > Date.now()) {
+      const base = cachedWeather.value.report;
+      baseReport = {
+        ...base,
         locationName: geo.locationName,
-        lang,
-      });
-      if (owmResult.ok) {
-        finalReport = owmResult.report;
-      }
+        current: { ...base.current },
+        advisories: buildWeatherAdvisories(
+          {
+            temperatureC: base.current.temperatureC,
+            humidity: base.current.humidity,
+            windSpeedKmh: base.current.windSpeedKmh,
+            rainProbability: base.current.rainProbability,
+            precipitationMm: base.current.precipitationMm,
+            uvIndex: base.current.uvIndex,
+            thunderstormProbability: base.current.thunderstormProbability,
+          },
+          lang
+        ),
+        hourly: base.hourly.map((h) => ({ ...h })),
+        daily: base.daily.map((d, idx) => ({
+          ...d,
+          dayName: idx === 0 ? trServerTemplate(lang, 'Today', undefined, 'आज', 'ಇಂದು') : d.dayName,
+        })),
+      };
     }
 
-    if (!finalReport) {
-      const meteoResult = await fetchOpenMeteoReport({
-        latitude: geo.latitude,
-        longitude: geo.longitude,
-        locationName: geo.locationName,
-        lang,
-      });
-      if (!meteoResult.ok) {
-        return res.status(meteoResult.status).json({ error: meteoResult.error });
+    if (!baseReport) {
+      if (owmKey) {
+        const owmResult = await fetchOpenWeatherReport({
+          owmKey,
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+          locationName: geo.locationName,
+          lang: 'en',
+        });
+        if (owmResult.ok) {
+          baseReport = owmResult.report;
+          weatherBaseReportCache.set(wCacheKey, {
+            expiresAt: Date.now() + 5 * 60 * 1000,
+            value: { report: owmResult.report, source: 'owm' },
+          });
+        }
       }
-      finalReport = meteoResult.report;
+
+      if (!baseReport) {
+        const meteoResult = await fetchOpenMeteoReport({
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+          locationName: geo.locationName,
+          lang: 'en',
+        });
+        if (!meteoResult.ok) {
+          return res.status(meteoResult.status).json({ error: meteoResult.error });
+        }
+        baseReport = meteoResult.report;
+        weatherBaseReportCache.set(wCacheKey, {
+          expiresAt: Date.now() + 5 * 60 * 1000,
+          value: { report: meteoResult.report, source: 'meteo' },
+        });
+      }
+
+      const freshReport: ServerWeatherReport = baseReport;
+      // Compute advisories and Today label for requested language from templates
+      baseReport = {
+        ...freshReport,
+        advisories: buildWeatherAdvisories(
+          {
+            temperatureC: freshReport.current.temperatureC,
+            humidity: freshReport.current.humidity,
+            windSpeedKmh: freshReport.current.windSpeedKmh,
+            rainProbability: freshReport.current.rainProbability,
+            precipitationMm: freshReport.current.precipitationMm,
+            uvIndex: freshReport.current.uvIndex,
+            thunderstormProbability: freshReport.current.thunderstormProbability,
+          },
+          lang
+        ),
+        daily: freshReport.daily.map((d, idx) => ({
+          ...d,
+          dayName: idx === 0 ? trServerTemplate(lang, 'Today', undefined, 'आज', 'ಇಂದು') : d.dayName,
+        })),
+      };
     }
+
+    const finalReport = baseReport;
 
     if (lang !== 'en' && finalReport) {
+      // First apply cached translations from memory synchronously, only calling Gemini for uncached strings
+      const cacheMap = translationMemoryCache[lang];
+      const applyCached = (txt: string) => {
+        const hit = cacheMap.get(txt);
+        return hit && !hasWrongIndianScript(hit, lang) ? hit : txt;
+      };
+
+      finalReport.locationName = applyCached(finalReport.locationName);
+      finalReport.current.conditionText = applyCached(finalReport.current.conditionText);
+      finalReport.advisories = finalReport.advisories.map((a) => ({
+        ...a,
+        activity: applyCached(a.activity),
+        guidance: applyCached(a.guidance),
+      }));
+      finalReport.hourly = finalReport.hourly.map((h) => ({
+        ...h,
+        conditionText: applyCached(h.conditionText),
+      }));
+      finalReport.daily = finalReport.daily.map((d) => ({
+        ...d,
+        conditionText: applyCached(d.conditionText),
+        dayName: applyCached(d.dayName),
+        dateLabel: applyCached(d.dateLabel),
+      }));
+
       const needsTr = (txt?: string | null) =>
         Boolean(
           txt &&
@@ -3675,7 +3906,7 @@ const SITE_PAGES_CATALOG = [
   },
   {
     title: 'AI Farmer Assistant & Voice Search',
-    description: 'Full-website AI assistant with voice search and multilingual support across 23 Indian languages.',
+    description: 'Full-website AI assistant with voice search and multilingual support across 20 Indian languages.',
     path: '/chatbot',
     category: 'AI Assistant',
     keywords: 'ai chatbot voice assistant help ask search',
@@ -4560,7 +4791,7 @@ Name: ${userProfile.fullName}, State: ${userProfile.state || 'Not set'}, Distric
       .join('\n');
 
     const systemInstruction = `You are the official AI & Voice Assistant for the "KRISHI SANGRAH" educational agricultural platform.
-You know EVERYTHING about the KRISHI SANGRAH website: every page, tool (Eligibility Checker, Real-Time Weather & Daily Activity Planner in Dashboard, Scheme Directory, AI Assistant, Multilingual switcher across 23 Indian languages), all government schemes, and all ${allAgri.length} agricultural guides across Crops, Soil Information, Farm Animals, Organic Farming, Inorganic Farming, and Modern & Foreign Technologies.
+You know EVERYTHING about the KRISHI SANGRAH website: every page, tool (Eligibility Checker, Real-Time Weather & Daily Activity Planner in Dashboard, Scheme Directory, AI Assistant, Multilingual switcher across 20 Indian languages), all government schemes, and all ${allAgri.length} agricultural guides across Crops, Soil Information, Farm Animals, Organic Farming, Inorganic Farming, and Modern & Foreign Technologies.
 
 CRITICAL LANGUAGE RULE:
 The currently selected website language is ${langLabel}.

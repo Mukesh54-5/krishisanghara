@@ -178,9 +178,6 @@ export async function prepareAudioForGroq(
 
 export function detectSpeechLocaleForText(text: string, uiLang: string): string {
   const uiMeta = getLanguageMeta(uiLang);
-  if (/[\u0600-\u06FF\u0750-\u077F]/.test(text)) {
-    return uiMeta.code === 'sd' ? 'sd-IN' : 'ur-IN';
-  }
   if (/[\u0900-\u097F]/.test(text)) {
     const devanagariCodes = new Set([
       'hi',
@@ -188,7 +185,6 @@ export function detectSpeechLocaleForText(text: string, uiLang: string): string 
       'sa',
       'kok',
       'ks',
-      'ne',
       'brx',
       'doi',
       'sat',

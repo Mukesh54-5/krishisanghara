@@ -20,6 +20,13 @@ function authHeaders(token?: string | null): Record<string, string> {
   return headers;
 }
 
+const API_CACHE_TTL_MS = 5 * 60 * 1000;
+const schemeListCache = new Map<string, { expiresAt: number; data: Scheme[] }>();
+const schemeListPromiseCache = new Map<string, Promise<Scheme[]>>();
+const schemeDetailCache = new Map<string, { expiresAt: number; data: Scheme }>();
+const agriSectionCache = new Map<string, { expiresAt: number; data: AgricultureItem[] }>();
+const agriSectionPromiseCache = new Map<string, Promise<AgricultureItem[]>>();
+
 export async function fetchSchemes(params?: {
   search?: string;
   level?: string;
@@ -39,17 +46,56 @@ export async function fetchSchemes(params?: {
   if (params?.sort) qs.set('sort', params.sort);
   if (params?.lang) qs.set('lang', params.lang);
 
-  const res = await fetch(`/api/schemes?${qs.toString()}`);
-  if (!res.ok) throw new Error('Failed to load government schemes');
-  const data = await res.json();
-  return data.schemes;
+  const hasSearch = Boolean(params?.search?.trim());
+  const cacheKey = `${params?.level || 'All'}|${params?.category || 'All'}|${params?.state || 'All'}|${params?.farmerCategory || 'All'}|${params?.sort || 'popular'}`;
+
+  if (!hasSearch) {
+    const cached = schemeListCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const inflight = schemeListPromiseCache.get(cacheKey);
+    if (inflight) {
+      return inflight;
+    }
+  }
+
+  const reqPromise = (async () => {
+    const res = await fetch(`/api/schemes?${qs.toString()}`);
+    if (!res.ok) throw new Error('Failed to load government schemes');
+    const data = await res.json();
+    const rows = data.schemes as Scheme[];
+    if (!hasSearch) {
+      schemeListCache.set(cacheKey, {
+        expiresAt: Date.now() + API_CACHE_TTL_MS,
+        data: rows,
+      });
+    }
+    return rows;
+  })();
+
+  if (!hasSearch) {
+    schemeListPromiseCache.set(cacheKey, reqPromise);
+    reqPromise.finally(() => schemeListPromiseCache.delete(cacheKey));
+  }
+
+  return reqPromise;
 }
 
 export async function fetchSchemeBySlugOrId(idOrSlug: string): Promise<Scheme> {
+  const cached = schemeDetailCache.get(idOrSlug);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
   const res = await fetch(`/api/schemes/${encodeURIComponent(idOrSlug)}`);
   if (!res.ok) throw new Error('Scheme not found');
   const data = await res.json();
-  return data.scheme;
+  const scheme = data.scheme as Scheme;
+  schemeDetailCache.set(idOrSlug, {
+    expiresAt: Date.now() + API_CACHE_TTL_MS,
+    data: scheme,
+  });
+  return scheme;
 }
 
 export async function recordSchemeView(schemeId: number, token: string): Promise<void> {
@@ -114,10 +160,43 @@ export async function updateFarmerProfile(
 }
 
 export async function fetchAgricultureItems(section = 'all'): Promise<AgricultureItem[]> {
-  const res = await fetch(`/api/agriculture?section=${encodeURIComponent(section)}`);
-  if (!res.ok) throw new Error('Failed to load agriculture information');
-  const data = await res.json();
-  return data.items;
+  const cached = agriSectionCache.get(section);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  if (section !== 'all') {
+    const allCached = agriSectionCache.get('all');
+    if (allCached && allCached.expiresAt > Date.now()) {
+      const sliced = allCached.data.filter((item) => item.section === section);
+      agriSectionCache.set(section, {
+        expiresAt: allCached.expiresAt,
+        data: sliced,
+      });
+      return sliced;
+    }
+  }
+
+  const inflight = agriSectionPromiseCache.get(section);
+  if (inflight) {
+    return inflight;
+  }
+
+  const reqPromise = (async () => {
+    const res = await fetch(`/api/agriculture?section=${encodeURIComponent(section)}`);
+    if (!res.ok) throw new Error('Failed to load agriculture information');
+    const data = await res.json();
+    const rows = (data.items || []) as AgricultureItem[];
+    agriSectionCache.set(section, {
+      expiresAt: Date.now() + API_CACHE_TTL_MS,
+      data: rows,
+    });
+    return rows;
+  })();
+
+  agriSectionPromiseCache.set(section, reqPromise);
+  reqPromise.finally(() => agriSectionPromiseCache.delete(section));
+  return reqPromise;
 }
 
 export async function fetchWeather(params: {
@@ -471,6 +550,13 @@ export async function searchWebsite(
 
 const bundlePromiseMap = new Map<SupportedPortalLang, Promise<Record<string, string>>>();
 const bundleMemoryMap = new Map<SupportedPortalLang, Record<string, string>>();
+
+export function getCachedDynamicBundleSync(
+  targetLanguage: SupportedPortalLang
+): Record<string, string> | undefined {
+  if (targetLanguage === 'en') return undefined;
+  return bundleMemoryMap.get(targetLanguage);
+}
 
 export async function fetchDynamicTranslationBundle(
   targetLanguage: SupportedPortalLang,

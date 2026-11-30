@@ -14,13 +14,31 @@ const localeModules = import.meta.glob('./locales/*.json') as Record<
 >;
 
 const pendingLocaleLoads = new Map<SupportedPortalLang, Promise<void>>();
+const beforeLanguageChangeHooks = new Set<
+  (targetLang: SupportedPortalLang) => Promise<void> | void
+>();
 let preloadStarted = false;
+
+export function registerBeforeLanguageChange(
+  hook: (targetLang: SupportedPortalLang) => Promise<void> | void
+): () => void {
+  beforeLanguageChangeHooks.add(hook);
+  return () => {
+    beforeLanguageChangeHooks.delete(hook);
+  };
+}
 
 export function readInitialLang(): SupportedPortalLang {
   try {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem('farmer_portal_lang');
-      if (saved) return normalizePortalLangCode(saved);
+      if (saved) {
+        const normalized = normalizePortalLangCode(saved);
+        if (normalized !== saved) {
+          localStorage.setItem('farmer_portal_lang', normalized);
+        }
+        return normalized;
+      }
     }
   } catch {
     // Ignore storage restriction
@@ -87,7 +105,7 @@ export function preloadAllLocaleBundles(): void {
   if (remaining.length === 0) return;
 
   const loadWave = async () => {
-    const WAVE_SIZE = 6;
+    const WAVE_SIZE = 10;
     for (let i = 0; i < remaining.length; i += WAVE_SIZE) {
       const chunk = remaining.slice(i, i + WAVE_SIZE);
       await Promise.all(chunk.map((code) => ensureLanguageLoaded(code).catch(() => 'en')));
@@ -97,11 +115,11 @@ export function preloadAllLocaleBundles(): void {
   if (typeof window.requestIdleCallback === 'function') {
     window.requestIdleCallback(() => {
       void loadWave();
-    }, { timeout: 600 });
+    }, { timeout: 250 });
   } else {
     window.setTimeout(() => {
       void loadWave();
-    }, 80);
+    }, 40);
   }
 }
 
@@ -143,16 +161,23 @@ export function initPortalI18n(): Promise<SupportedPortalLang> {
   return initPromise;
 }
 
+async function runBeforeLanguageChangeHooks(targetLang: SupportedPortalLang): Promise<void> {
+  if (beforeLanguageChangeHooks.size === 0) return;
+  const hooksPromise = Promise.all(
+    Array.from(beforeLanguageChangeHooks).map((hook) =>
+      Promise.resolve(hook(targetLang)).catch(() => {})
+    )
+  );
+  await Promise.race([
+    hooksPromise,
+    new Promise<void>((resolve) => setTimeout(resolve, 1800)),
+  ]);
+}
+
 export async function changePortalLanguage(raw: string): Promise<SupportedPortalLang> {
   const normalized = normalizePortalLangCode(raw);
-  if (normalized === 'en' || i18n.hasResourceBundle(normalized, 'translation')) {
-    applyDocumentDirection(normalized);
-    if (i18n.language !== normalized) {
-      await i18n.changeLanguage(normalized);
-    }
-    return normalized;
-  }
   const loaded = await ensureLanguageLoaded(normalized);
+  await runBeforeLanguageChangeHooks(loaded);
   applyDocumentDirection(loaded);
   if (i18n.language !== loaded) {
     await i18n.changeLanguage(loaded);

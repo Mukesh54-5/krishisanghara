@@ -20,7 +20,13 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { TranslatedText, useDynamicTranslation } from '../context/DynamicTranslationContext';
 import { getNormalizedLang, tEnum } from '../translations/i18n';
-import { getLanguageMeta, hasWrongIndianScript } from '../translations/languages';
+import {
+  getLanguageMeta,
+  hasTargetRegionalScript,
+  hasWrongIndianScript,
+  NON_ENGLISH_SCRIPT_RE,
+  type SupportedPortalLang,
+} from '../translations/languages';
 import {
   fetchChatHistory,
   searchWebsite,
@@ -71,6 +77,23 @@ function getSpeechLocale(lang: string): string {
   return getLanguageMeta(lang).speechLocale;
 }
 
+const KNOWN_ACRONYM_RE = /^(PM-?KISAN|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|PKVY|NFSM|NMSA|RKVY|SMAM|SHC)$/i;
+
+function messageNeedsTranslation(text: string, targetLang: SupportedPortalLang): boolean {
+  const clean = text.trim();
+  if (!clean || /^[\d\s.,:%/°+-]+$/.test(clean)) return false;
+  if (targetLang === 'en') {
+    return NON_ENGLISH_SCRIPT_RE.test(clean);
+  }
+  if (hasWrongIndianScript(clean, targetLang)) {
+    return true;
+  }
+  if (!hasTargetRegionalScript(clean, targetLang)) {
+    return /[A-Za-z]{2,}/.test(clean) && !KNOWN_ACRONYM_RE.test(clean);
+  }
+  return false;
+}
+
 export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { t, i18n } = useTranslation();
   const { tr } = useDynamicTranslation();
@@ -116,6 +139,9 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   const vadCtxRef = useRef<AudioContext | null>(null);
   const isMountedRef = useRef(true);
   const messagesCountRef = useRef(0);
+  const manualToggleRef = useRef<Set<string>>(new Set());
+  const msgTranslationsRef = useRef(msgTranslations);
+  msgTranslationsRef.current = msgTranslations;
 
   useEffect(() => {
     messagesCountRef.current = messages.length;
@@ -145,6 +171,147 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       window.speechSynthesis.cancel();
     }
   }, [currentLang]);
+
+  // Auto-translate preserved conversation history into the active website language
+  useEffect(() => {
+    if (messages.length === 0) return;
+
+    let cancelled = false;
+    const missingSet = new Set<string>();
+    const syncEntries: Record<
+      number,
+      { content: string; links: Record<string, string> }
+    > = {};
+    const showUpdates: Record<string, boolean> = {};
+
+    messages.forEach((msg, idx) => {
+      const toggleKey = `${idx}:${currentLang}`;
+      const isManuallyToggled = manualToggleRef.current.has(toggleKey);
+      const cached = msgTranslationsRef.current[idx]?.[currentLang];
+
+      const needsContent = messageNeedsTranslation(msg.content, currentLang);
+      const linkLabels = (msg.links || []).map((l) => l.label);
+      const needsLinks = linkLabels.some((lbl) => messageNeedsTranslation(lbl, currentLang));
+
+      if (!needsContent && !needsLinks) {
+        if (!isManuallyToggled) {
+          showUpdates[toggleKey] = false;
+        }
+        return;
+      }
+
+      if (cached) {
+        if (!isManuallyToggled) {
+          showUpdates[toggleKey] = true;
+        }
+        return;
+      }
+
+      // Check synchronous dynamic dictionary cache first
+      let contentVal = msg.content;
+      let missingHere = false;
+      if (needsContent) {
+        const hit = tr(msg.content);
+        if (hit !== msg.content && !hasWrongIndianScript(hit, currentLang)) {
+          contentVal = hit;
+        } else {
+          missingSet.add(msg.content);
+          missingHere = true;
+        }
+      }
+
+      const linksObj: Record<string, string> = {};
+      for (const lbl of linkLabels) {
+        if (!messageNeedsTranslation(lbl, currentLang)) {
+          linksObj[lbl] = lbl;
+        } else {
+          const hit = tr(lbl);
+          if (hit !== lbl && !hasWrongIndianScript(hit, currentLang)) {
+            linksObj[lbl] = hit;
+          } else {
+            linksObj[lbl] = lbl;
+            missingSet.add(lbl);
+            missingHere = true;
+          }
+        }
+      }
+
+      if (!missingHere) {
+        syncEntries[idx] = { content: contentVal, links: linksObj };
+        if (!isManuallyToggled) {
+          showUpdates[toggleKey] = true;
+        }
+      }
+    });
+
+    if (Object.keys(syncEntries).length > 0) {
+      setMsgTranslations((prev) => {
+        const next = { ...prev };
+        for (const [idxStr, entry] of Object.entries(syncEntries)) {
+          const idx = Number(idxStr);
+          next[idx] = { ...(next[idx] || {}), [currentLang]: entry };
+        }
+        return next;
+      });
+    }
+    if (Object.keys(showUpdates).length > 0) {
+      setShowTranslatedMsg((prev) => ({ ...prev, ...showUpdates }));
+    }
+
+    if (missingSet.size === 0) return;
+
+    translateBatchTexts(currentLang, Array.from(missingSet))
+      .then((resMap) => {
+        if (cancelled || !isMountedRef.current) return;
+        const asyncEntries: Record<
+          number,
+          { content: string; links: Record<string, string> }
+        > = {};
+        const asyncShowUpdates: Record<string, boolean> = {};
+
+        messages.forEach((msg, idx) => {
+          const toggleKey = `${idx}:${currentLang}`;
+          const isManuallyToggled = manualToggleRef.current.has(toggleKey);
+          const needsContent = messageNeedsTranslation(msg.content, currentLang);
+          const linkLabels = (msg.links || []).map((l) => l.label);
+          const needsLinks = linkLabels.some((lbl) => messageNeedsTranslation(lbl, currentLang));
+          if (!needsContent && !needsLinks) return;
+
+          const rawContent = needsContent ? resMap[msg.content] || msg.content : msg.content;
+          const translatedContent = !hasWrongIndianScript(rawContent, currentLang)
+            ? rawContent
+            : msg.content;
+          const linkMap: Record<string, string> = {};
+          for (const lbl of linkLabels) {
+            const rawLbl = messageNeedsTranslation(lbl, currentLang) ? resMap[lbl] || lbl : lbl;
+            linkMap[lbl] = !hasWrongIndianScript(rawLbl, currentLang) ? rawLbl : lbl;
+          }
+          asyncEntries[idx] = { content: translatedContent, links: linkMap };
+          if (!isManuallyToggled) {
+            asyncShowUpdates[toggleKey] = true;
+          }
+        });
+
+        if (Object.keys(asyncEntries).length > 0) {
+          setMsgTranslations((prev) => {
+            const next = { ...prev };
+            for (const [idxStr, entry] of Object.entries(asyncEntries)) {
+              const idx = Number(idxStr);
+              next[idx] = { ...(next[idx] || {}), [currentLang]: entry };
+            }
+            return next;
+          });
+        }
+        if (Object.keys(asyncShowUpdates).length > 0) {
+          setShowTranslatedMsg((prev) => ({ ...prev, ...asyncShowUpdates }));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentLang, messages, tr]);
 
   // Run website search with debounce when in Search mode
   useEffect(() => {
@@ -585,6 +752,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   const handleToggleMessageTranslation = useCallback(
     async (idx: number, msg: ChatMessageItem) => {
       const toggleKey = `${idx}:${currentLang}`;
+      manualToggleRef.current.add(toggleKey);
       const existing = msgTranslations[idx]?.[currentLang];
       if (existing) {
         setShowTranslatedMsg((prev) => ({ ...prev, [toggleKey]: !prev[toggleKey] }));

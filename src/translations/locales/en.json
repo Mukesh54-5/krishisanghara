@@ -105,7 +105,7 @@
   "home": {
     "welcomeHeading": "Welcome to KRISHI SANGRAH",
     "welcomeBody1": "An independent student informational platform built to help farmers easily discover verified Central Government agricultural schemes without navigating fragmented portals.",
-    "welcomeBody2": "Check preliminary eligibility using your farm profile, view required documents and step-by-step application guidance, learn sustainable crop and soil practices, and ask questions in 23 Indian languages.",
+    "welcomeBody2": "Check preliminary eligibility using your farm profile, view required documents and step-by-step application guidance, learn sustainable crop and soil practices, and ask questions in 20 Indian languages.",
     "welcomeImageAlt": "Indian farmer examining thriving green crops in sunlit field",
     "searchHeading": "Search Government Schemes",
     "searchSubheading": "Search verified Central Government agricultural support programmes by name, category, or benefit.",
@@ -125,7 +125,7 @@
       "Centralized scheme information across verified Central and State Government portals",
       "Easy preliminary eligibility checking with transparent rule explanations",
       "Personalized scheme recommendations based on crop, landholding, and state",
-      "Multilingual accessibility across 23 Indian languages",
+      "Multilingual accessibility across 20 Indian languages",
       "Verified agricultural learning resources for crops, soils, and livestock",
       "Grounded AI chatbot assistance linked to official portal guidance"
     ],
@@ -149,7 +149,7 @@
     "techTitle": "Farming Technologies",
     "techDesc": "Explore drip irrigation, sprinklers, polyhouses, and modern farm machinery.",
     "chatTitle": "AI Chatbot Assistant",
-    "chatDesc": "Ask questions in 23 Indian languages grounded in verified platform records.",
+    "chatDesc": "Ask questions in 20 Indian languages grounded in verified platform records.",
     "explore": "Explore"
   },
   "about": {
@@ -161,7 +161,7 @@
       "Simplify eligibility assessment so farmers understand preliminary criteria and required documents before visiting offices.",
       "Provide personalized scheme recommendations based on state, farmer category, crop, landholding, and irrigation type.",
       "Deliver agricultural literacy covering crops, soils, livestock, organic farming, balanced fertilizers, and modern irrigation.",
-      "Ensure inclusive accessibility across 23 Indian languages with an interactive AI assistant grounded in verified data."
+      "Ensure inclusive accessibility across 20 Indian languages with an interactive AI assistant grounded in verified data."
     ]
   },
   "contactPage": {

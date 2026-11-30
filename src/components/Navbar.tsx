@@ -68,7 +68,6 @@ export const Navbar: React.FC = () => {
     setOpenDropdown(null);
     setMobileOpen(false);
     void changePortalLanguage(code);
-    void prefetchLanguageBundle(getNormalizedLang(code));
   };
 
   const warmLang = (code: string) => {
@@ -276,7 +275,7 @@ export const Navbar: React.FC = () => {
               <span>{t('nav.agriMap')}</span>
             </Link>
 
-            {/* Single-Column Vertical Language Selector Dropdown (All 23 Supported Indian Languages) */}
+            {/* Single-Column Vertical Language Selector Dropdown (All 20 Supported Indian Languages) */}
             <div className="relative">
               <button
                 type="button"
