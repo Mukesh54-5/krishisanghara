@@ -14,20 +14,28 @@ import {
   Landmark,
   Sprout,
   Compass,
+  Languages,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
-import { TranslatedText } from '../context/DynamicTranslationContext';
+import { TranslatedText, useDynamicTranslation } from '../context/DynamicTranslationContext';
 import { getNormalizedLang, tEnum } from '../translations/i18n';
+import { getLanguageMeta, hasWrongIndianScript } from '../translations/languages';
 import {
   fetchChatHistory,
   searchWebsite,
   sendChatMessage,
   transcribeVoiceAudio,
+  translateBatchTexts,
 } from '../services/api';
 import type { ChatMessageItem, WebsiteSearchResults } from '../types';
 import { AgricultureImage } from './AgricultureImage';
 import { ChatbotIcon } from './ChatbotIcon';
+import {
+  cleanTextForSpeech,
+  detectSpeechLocaleForText,
+  prepareAudioForGroq,
+} from '../utils/audioProcessing';
 
 interface BrowserSpeechRecognitionEvent {
   resultIndex: number;
@@ -60,13 +68,12 @@ function getOrCreateSessionKey(): string {
 }
 
 function getSpeechLocale(lang: string): string {
-  if (lang === 'hi') return 'hi-IN';
-  if (lang === 'kn') return 'kn-IN';
-  return 'en-IN';
+  return getLanguageMeta(lang).speechLocale;
 }
 
 export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { t, i18n } = useTranslation();
+  const { tr } = useDynamicTranslation();
   const currentLang = getNormalizedLang(i18n.language);
   const { token } = useAuth();
   const navigate = useNavigate();
@@ -90,14 +97,29 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   // Voice Input & Speech Synthesis state
   const [listeningTarget, setListeningTarget] = useState<'chat' | 'search' | null>(null);
   const [transcribing, setTranscribing] = useState(false);
-  const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+  const [voiceFeedback, setVoiceFeedback] = useState<{ key?: string; raw?: string } | null>(null);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+
+  // On-demand per-message translation state (preserves original messages across language switches)
+  const [msgTranslations, setMsgTranslations] = useState<
+    Record<number, Record<string, { content: string; links: Record<string, string> }>>
+  >({});
+  const [showTranslatedMsg, setShowTranslatedMsg] = useState<Record<string, boolean>>({});
+  const [translatingMsgIdx, setTranslatingMsgIdx] = useState<number | null>(null);
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaChunksRef = useRef<Blob[]>([]);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const vadTimerRef = useRef<number | null>(null);
+  const vadCtxRef = useRef<AudioContext | null>(null);
+  const isMountedRef = useRef(true);
+  const messagesCountRef = useRef(0);
+
+  useEffect(() => {
+    messagesCountRef.current = messages.length;
+  }, [messages.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -113,6 +135,16 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, sending]);
+
+  // Reset transient voice/TTS/error state immediately whenever website language changes
+  useEffect(() => {
+    setVoiceFeedback(null);
+    setError(null);
+    setSpeakingIdx(null);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, [currentLang]);
 
   // Run website search with debounce when in Search mode
   useEffect(() => {
@@ -137,18 +169,30 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
 
   // Clean up speech/recording on unmount
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       try {
         recognitionRef.current?.stop();
       } catch {
         // ignore
       }
       try {
-        mediaRecorderRef.current?.stop();
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
       } catch {
         // ignore
       }
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      if (vadTimerRef.current !== null) {
+        window.clearInterval(vadTimerRef.current);
+        vadTimerRef.current = null;
+      }
+      if (vadCtxRef.current) {
+        void vadCtxRef.current.close().catch(() => {});
+        vadCtxRef.current = null;
+      }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -165,24 +209,49 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         return;
       }
 
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = getSpeechLocale(currentLang);
+      const clean = cleanTextForSpeech(text);
+      if (!clean) return;
+
+      const targetLocale = detectSpeechLocaleForText(clean, currentLang);
+      const utterance = new SpeechSynthesisUtterance(clean);
+      utterance.lang = targetLocale;
       utterance.rate = 1;
-      utterance.onend = () => setSpeakingIdx(null);
-      utterance.onerror = () => setSpeakingIdx(null);
+
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length > 0) {
+        const langPrefix = targetLocale.split('-')[0].toLowerCase();
+        const matchedVoice =
+          voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(`${langPrefix}-`)) ||
+          voices.find((v) => v.lang.toLowerCase() === langPrefix);
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+        }
+      }
+
+      utterance.onend = () => {
+        if (isMountedRef.current) setSpeakingIdx(null);
+      };
+      utterance.onerror = () => {
+        if (isMountedRef.current) setSpeakingIdx(null);
+      };
       setSpeakingIdx(idx);
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
       window.speechSynthesis.speak(utterance);
     },
     [currentLang, speakingIdx]
   );
 
   const submitChatText = useCallback(
-    async (textToSend: string) => {
+    async (textToSend: string, options?: { fromVoice?: boolean }) => {
       const trimmed = textToSend.trim();
       if (!trimmed || sending) return;
 
       setMode('chat');
       setError(null);
+      const userMsgIdx = messagesCountRef.current;
       setMessages((prev) => [...prev, { role: 'user', content: trimmed }]);
       setInput('');
       setSending(true);
@@ -192,24 +261,29 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
           { message: trimmed, language: currentLang, sessionKey },
           token
         );
-        setMessages((prev) => {
-          const next = [
-            ...prev,
-            { role: 'assistant' as const, content: result.reply, links: result.links },
-          ];
-          if (autoSpeak) {
-            speakText(result.reply, next.length - 1);
-          }
-          return next;
-        });
+        if (!isMountedRef.current) return;
+
+        const assistantMsgIdx = userMsgIdx + 1;
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant' as const, content: result.reply, links: result.links },
+        ]);
+
+        if (autoSpeak || options?.fromVoice) {
+          speakText(result.reply, assistantMsgIdx);
+        }
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : t('chatbot.reachError')
-        );
+        if (isMountedRef.current) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : t('chatbot.reachError')
+          );
+        }
       } finally {
-        setSending(false);
+        if (isMountedRef.current) {
+          setSending(false);
+        }
       }
     },
     [sending, currentLang, sessionKey, token, autoSpeak, speakText, t]
@@ -220,7 +294,19 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     await submitChatText(input);
   };
 
+  const cleanupVad = useCallback(() => {
+    if (vadTimerRef.current !== null) {
+      window.clearInterval(vadTimerRef.current);
+      vadTimerRef.current = null;
+    }
+    if (vadCtxRef.current) {
+      void vadCtxRef.current.close().catch(() => {});
+      vadCtxRef.current = null;
+    }
+  }, []);
+
   const stopVoiceCapture = useCallback(() => {
+    cleanupVad();
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -236,19 +322,56 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       }
     }
     setListeningTarget(null);
-  }, []);
+  }, [cleanupVad]);
 
-  const startFallbackRecording = async (target: 'chat' | 'search') => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setVoiceFeedback(t('chatbot.micUnsupported'));
+  const startAudioRecording = async (target: 'chat' | 'search') => {
+    if (
+      typeof navigator.mediaDevices?.getUserMedia !== 'function' ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setVoiceFeedback({ key: 'chatbot.micUnsupported' });
       return;
     }
 
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setSpeakingIdx(null);
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach((trItem) => trItem.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
       mediaChunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
+
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+      ];
+      const supportedType =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? preferredTypes.find((mt) => MediaRecorder.isTypeSupported(mt))
+          : undefined;
+      const recorder = supportedType
+        ? new MediaRecorder(stream, { mimeType: supportedType })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -256,61 +379,128 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       };
 
       recorder.onstop = async () => {
+        cleanupVad();
         stream.getTracks().forEach((trItem) => trItem.stop());
         mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+
+        if (!isMountedRef.current) {
+          mediaChunksRef.current = [];
+          return;
+        }
+
         setListeningTarget(null);
 
-        const audioBlob = new Blob(mediaChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        });
-        if (audioBlob.size < 400) return;
+        const resolvedMimeType = recorder.mimeType || supportedType || 'audio/webm';
+        const audioBlob = new Blob(mediaChunksRef.current, { type: resolvedMimeType });
+        mediaChunksRef.current = [];
+
+        if (audioBlob.size < 400) {
+          setVoiceFeedback({ key: 'chatbot.noSpeechCaught' });
+          return;
+        }
 
         setTranscribing(true);
-        setVoiceFeedback(t('chatbot.transcribingVoice'));
+        setVoiceFeedback({ key: 'chatbot.transcribingVoice' });
         try {
-          const base64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              const res = String(reader.result || '');
-              const idx = res.indexOf(',');
-              resolve(idx >= 0 ? res.slice(idx + 1) : res);
-            };
-            reader.onerror = () => reject(new Error(t('chatbot.transcribeFailed')));
-            reader.readAsDataURL(audioBlob);
-          });
+          const prepared = await prepareAudioForGroq(audioBlob, resolvedMimeType);
+          if (!isMountedRef.current) return;
 
-          const transcript = await transcribeVoiceAudio(
-            {
-              audioBase64: base64,
-              mimeType: recorder.mimeType || 'audio/webm',
-              language: currentLang,
-            },
-            token
-          );
+          if (prepared.isSilence || !prepared.base64) {
+            setVoiceFeedback({ key: 'chatbot.noSpeechCaught' });
+            return;
+          }
+
+          const transcript = (
+            await transcribeVoiceAudio(
+              {
+                audioBase64: prepared.base64,
+                mimeType: prepared.mimeType,
+                language: currentLang,
+              },
+              token
+            )
+          ).trim();
+
+          if (!isMountedRef.current) return;
 
           if (transcript) {
+            setVoiceFeedback(null);
             if (target === 'search') {
               setSearchQuery(transcript);
             } else {
-              await submitChatText(transcript);
+              await submitChatText(transcript, { fromVoice: true });
             }
           } else {
-            setVoiceFeedback(t('chatbot.noSpeechCaught'));
+            setVoiceFeedback({ key: 'chatbot.noSpeechCaught' });
           }
         } catch (err) {
-          setVoiceFeedback(
-            err instanceof Error ? err.message : t('chatbot.transcribeFailed')
-          );
+          if (isMountedRef.current) {
+            setVoiceFeedback(
+              err instanceof Error ? { raw: err.message } : { key: 'chatbot.transcribeFailed' }
+            );
+          }
         } finally {
-          setTranscribing(false);
+          if (isMountedRef.current) {
+            setTranscribing(false);
+          }
         }
       };
 
       recorder.start();
       setListeningTarget(target);
-      setVoiceFeedback(t('chatbot.recordingVoice'));
+      setVoiceFeedback({ key: 'chatbot.recordingVoice' });
+
+      // Smart voice-activity auto-stop so speaking a question works hands-free
+      // while still allowing manual stop via the mic or Stop button at any time.
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const vadCtx = new AudioCtx();
+          vadCtxRef.current = vadCtx;
+          if (vadCtx.state === 'suspended') {
+            await vadCtx.resume().catch(() => {});
+          }
+          const source = vadCtx.createMediaStreamSource(stream);
+          const analyser = vadCtx.createAnalyser();
+          analyser.fftSize = 2048;
+          source.connect(analyser);
+          const timeData = new Float32Array(analyser.fftSize);
+          const startedAt = Date.now();
+          let speechFrames = 0;
+          let lastSpeechAt = 0;
+
+          vadTimerRef.current = window.setInterval(() => {
+            if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') {
+              cleanupVad();
+              return;
+            }
+            analyser.getFloatTimeDomainData(timeData);
+            let peak = 0;
+            for (let i = 0; i < timeData.length; i++) {
+              const abs = Math.abs(timeData[i]);
+              if (abs > peak) peak = abs;
+            }
+            const now = Date.now();
+            if (peak > 0.025) {
+              speechFrames += 1;
+              lastSpeechAt = now;
+            }
+            if (speechFrames >= 2 && lastSpeechAt > 0 && now - lastSpeechAt >= 1600) {
+              stopVoiceCapture();
+            } else if (speechFrames === 0 && now - startedAt >= 12000) {
+              stopVoiceCapture();
+            }
+          }, 120);
+        } catch {
+          cleanupVad();
+        }
+      }
     } catch {
-      setVoiceFeedback(t('chatbot.micDenied'));
+      cleanupVad();
+      setVoiceFeedback({ key: 'chatbot.micDenied' });
       setListeningTarget(null);
     }
   };
@@ -324,6 +514,14 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       return;
     }
 
+    if (
+      typeof navigator.mediaDevices?.getUserMedia === 'function' &&
+      typeof MediaRecorder !== 'undefined'
+    ) {
+      void startAudioRecording(target);
+      return;
+    }
+
     const win = window as unknown as {
       SpeechRecognition?: new () => BrowserSpeechRecognition;
       webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
@@ -331,7 +529,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      void startFallbackRecording(target);
+      setVoiceFeedback({ key: 'chatbot.micUnsupported' });
       return;
     }
 
@@ -360,11 +558,9 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         recognitionRef.current = null;
         setListeningTarget(null);
         if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-          setVoiceFeedback(t('chatbot.micBlocked'));
-        } else if (ev.error === 'network' || ev.error === 'audio-capture') {
-          void startFallbackRecording(target);
+          setVoiceFeedback({ key: 'chatbot.micBlocked' });
         } else {
-          setVoiceFeedback(t('chatbot.listeningStopped'));
+          setVoiceFeedback({ key: 'chatbot.listeningStopped' });
         }
       };
 
@@ -373,18 +569,59 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         setListeningTarget(null);
         setVoiceFeedback(null);
         if (target === 'chat' && latestTranscript) {
-          void submitChatText(latestTranscript);
+          void submitChatText(latestTranscript, { fromVoice: true });
         }
       };
 
       recognitionRef.current = recognition;
       setListeningTarget(target);
-      setVoiceFeedback(t('chatbot.listeningNow'));
+      setVoiceFeedback({ key: 'chatbot.listeningNow' });
       recognition.start();
     } catch {
-      void startFallbackRecording(target);
+      setVoiceFeedback({ key: 'chatbot.micUnsupported' });
     }
   };
+
+  const handleToggleMessageTranslation = useCallback(
+    async (idx: number, msg: ChatMessageItem) => {
+      const toggleKey = `${idx}:${currentLang}`;
+      const existing = msgTranslations[idx]?.[currentLang];
+      if (existing) {
+        setShowTranslatedMsg((prev) => ({ ...prev, [toggleKey]: !prev[toggleKey] }));
+        return;
+      }
+
+      setTranslatingMsgIdx(idx);
+      try {
+        const inputs = [msg.content, ...(msg.links?.map((l) => l.label) || [])];
+        const resMap = await translateBatchTexts(currentLang, inputs);
+        const rawContent = resMap[msg.content] || msg.content;
+        const translatedContent = !hasWrongIndianScript(rawContent, currentLang)
+          ? rawContent
+          : msg.content;
+        const linkMap: Record<string, string> = {};
+        for (const lnk of msg.links || []) {
+          const rawLabel = resMap[lnk.label] || lnk.label;
+          linkMap[lnk.label] = !hasWrongIndianScript(rawLabel, currentLang) ? rawLabel : lnk.label;
+        }
+        setMsgTranslations((prev) => ({
+          ...prev,
+          [idx]: {
+            ...(prev[idx] || {}),
+            [currentLang]: { content: translatedContent, links: linkMap },
+          },
+        }));
+        setShowTranslatedMsg((prev) => ({ ...prev, [toggleKey]: true }));
+      } catch {
+        setError(t('chatbot.reachError'));
+      } finally {
+        if (isMountedRef.current) {
+          setTranslatingMsgIdx((prev) => (prev === idx ? null : prev));
+        }
+      }
+    },
+    [currentLang, msgTranslations, t]
+  );
 
   const navigateToPath = (path: string) => {
     navigate(path);
@@ -483,7 +720,15 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
             {(listeningTarget || transcribing) && (
               <span className="w-2 h-2 rounded-full bg-[#F47721] animate-ping shrink-0" />
             )}
-            <span>{voiceFeedback}</span>
+            <span>
+              {voiceFeedback
+                ? voiceFeedback.key
+                  ? t(voiceFeedback.key)
+                  : voiceFeedback.raw
+                  ? <TranslatedText text={voiceFeedback.raw} />
+                  : null
+                : null}
+            </span>
           </span>
           {listeningTarget && (
             <button
@@ -523,7 +768,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                       key={qp}
                       type="button"
                       onClick={() => void submitChatText(qp)}
-                      className="text-left text-xs px-2.5 py-1.5 bg-[#F5F8F5] hover:bg-[#17613A] hover:text-white border border-[#E5E7EB] rounded-lg transition-colors"
+                      className="text-start text-xs px-2.5 py-1.5 bg-[#F5F8F5] hover:bg-[#17613A] hover:text-white border border-[#E5E7EB] rounded-lg transition-colors"
                     >
                       {qp}
                     </button>
@@ -532,68 +777,111 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
               </div>
             )}
 
-            {messages.map((msg, i) => (
-              <div
-                key={i}
-                className={`flex items-start gap-2 ${
-                  msg.role === 'user' ? 'justify-end' : 'justify-start'
-                }`}
-              >
-                {msg.role === 'assistant' && (
-                  <div className="w-7 h-7 rounded-full bg-white border border-[#E5E7EB] p-0.5 shrink-0 mt-0.5 flex items-center justify-center">
-                    <ChatbotIcon className="w-6 h-6 text-[#17613A]" />
-                  </div>
-                )}
+            {messages.map((msg, i) => {
+              const toggleKey = `${i}:${currentLang}`;
+              const translatedEntry = showTranslatedMsg[toggleKey]
+                ? msgTranslations[i]?.[currentLang]
+                : undefined;
+              const displayedContent = translatedEntry ? translatedEntry.content : msg.content;
+              const isTranslatingThis = translatingMsgIdx === i;
 
+              return (
                 <div
-                  className={`max-w-[82%] rounded-lg px-3.5 py-2.5 text-sm leading-relaxed ${
-                    msg.role === 'user'
-                      ? 'bg-[#17613A] text-white whitespace-pre-wrap'
-                      : 'bg-white border border-[#E5E7EB] text-[#303030]'
+                  key={i}
+                  className={`flex items-start gap-2 ${
+                    msg.role === 'user' ? 'justify-end' : 'justify-start'
                   }`}
                 >
-                  <div className="whitespace-pre-wrap">{msg.content}</div>
-
                   {msg.role === 'assistant' && (
-                    <div className="mt-2 pt-2 border-t border-[#E5E7EB]/80 flex flex-wrap items-center justify-between gap-2">
+                    <div className="w-7 h-7 rounded-full bg-white border border-[#E5E7EB] p-0.5 shrink-0 mt-0.5 flex items-center justify-center">
+                      <ChatbotIcon className="w-6 h-6 text-[#17613A]" />
+                    </div>
+                  )}
+
+                  <div
+                    className={`max-w-[82%] rounded-lg px-3.5 py-2.5 text-sm leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-[#17613A] text-white'
+                        : 'bg-white border border-[#E5E7EB] text-[#303030]'
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap">{displayedContent}</div>
+
+                    <div
+                      className={`mt-2 pt-2 border-t flex flex-wrap items-center justify-between gap-2 ${
+                        msg.role === 'user' ? 'border-white/20' : 'border-[#E5E7EB]/80'
+                      }`}
+                    >
+                      {msg.role === 'assistant' ? (
+                        <button
+                          type="button"
+                          onClick={() => speakText(displayedContent, i)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17613A] hover:text-[#F47721]"
+                        >
+                          {speakingIdx === i ? (
+                            <>
+                              <VolumeX className="w-3.5 h-3.5" />
+                              <span>{t('chatbot.stopAudio')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>{t('chatbot.listen')}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => speakText(msg.content, i)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17613A] hover:text-[#F47721]"
+                        disabled={isTranslatingThis}
+                        onClick={() => void handleToggleMessageTranslation(i, msg)}
+                        className={`inline-flex items-center gap-1 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+                          msg.role === 'user'
+                            ? 'text-white/85 hover:text-white'
+                            : 'text-[#303030]/75 hover:text-[#17613A]'
+                        }`}
                       >
-                        {speakingIdx === i ? (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5" />
-                            <span>{t('chatbot.stopAudio')}</span>
-                          </>
+                        {isTranslatingThis ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
                         ) : (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5" />
-                            <span>{t('chatbot.listen')}</span>
-                          </>
+                          <Languages className="w-3 h-3" />
                         )}
+                        <span>
+                          {isTranslatingThis
+                            ? t('chatbot.translatingMsg', { defaultValue: 'Translating...' })
+                            : translatedEntry
+                            ? t('chatbot.showOriginal', { defaultValue: 'Show Original' })
+                            : t('chatbot.translateMsg', { defaultValue: 'Translate' })}
+                        </span>
                       </button>
                     </div>
-                  )}
 
-                  {msg.role === 'assistant' && msg.links && msg.links.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {msg.links.map((lnk) => (
-                        <button
-                          key={lnk.path + lnk.label}
-                          type="button"
-                          onClick={() => navigateToPath(lnk.path)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 bg-[#F5F8F5] hover:bg-[#17613A] text-[#17613A] hover:text-white border border-[#17613A]/25 rounded-lg transition-colors"
-                        >
-                          <span>{lnk.label}</span>
-                          <ArrowRight className="w-3 h-3 shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    {msg.role === 'assistant' && msg.links && msg.links.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {msg.links.map((lnk) => {
+                          const displayedLabel =
+                            translatedEntry?.links[lnk.label] || lnk.label;
+                          return (
+                            <button
+                              key={lnk.path + lnk.label}
+                              type="button"
+                              onClick={() => navigateToPath(lnk.path)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 bg-[#F5F8F5] hover:bg-[#17613A] text-[#17613A] hover:text-white border border-[#17613A]/25 rounded-lg transition-colors"
+                            >
+                              <span>{displayedLabel}</span>
+                              <ArrowRight className="w-3 h-3 shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {sending && (
               <div className="flex items-start gap-2 justify-start">
@@ -609,7 +897,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
 
             {error && (
               <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg p-2.5">
-                {error}
+                <TranslatedText text={error} />
               </div>
             )}
           </div>
@@ -666,7 +954,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
             <div className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Search
-                  className="w-4 h-4 text-[#303030]/50 absolute left-3 top-1/2 -translate-y-1/2"
+                  className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
                   aria-hidden="true"
                 />
                 <input
@@ -674,7 +962,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t('chatbot.searchPlaceholder')}
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-[#E5E7EB] rounded-lg focus:outline-none focus:border-[#17613A]"
+                  className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded-lg focus:outline-none focus:border-[#17613A]"
                 />
               </div>
 
@@ -704,7 +992,11 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                 </span>
                 <button
                   type="button"
-                  onClick={() => void submitChatText(`Explain "${searchQuery.trim()}" from KRISHI SANGRAH`)}
+                  onClick={() =>
+                    void submitChatText(
+                      t('chatbot.explainPrompt', { query: searchQuery.trim() })
+                    )
+                  }
                   className="text-[11px] font-bold text-[#17613A] hover:text-[#F47721] inline-flex items-center gap-1"
                 >
                   <Sparkles className="w-3 h-3" />
@@ -752,7 +1044,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           key={p.path}
                           type="button"
                           onClick={() => navigateToPath(p.path)}
-                          className="w-full text-left bg-white hover:border-[#17613A] border border-[#E5E7EB] rounded-lg p-3 transition-colors flex items-center justify-between gap-3"
+                          className="w-full text-start bg-white hover:border-[#17613A] border border-[#E5E7EB] rounded-lg p-3 transition-colors flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-[#17613A] truncate">
@@ -785,7 +1077,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           <button
                             type="button"
                             onClick={() => navigateToPath(`/schemes/${s.slug}`)}
-                            className="text-left min-w-0 flex-1"
+                            className="text-start min-w-0 flex-1"
                           >
                             <div className="text-[10px] font-bold text-[#207747] uppercase">
                               {tEnum(t, 'govLevels', s.governmentLevel)} · {tEnum(t, 'schemeCategories', s.category)}
@@ -800,7 +1092,9 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           <button
                             type="button"
                             onClick={() =>
-                              void submitChatText(`Tell me full benefits, eligibility, and documents for ${s.name}`)
+                              void submitChatText(
+                                t('chatbot.schemeDetailsPrompt', { name: tr(s.name) })
+                              )
                             }
                             className="px-2 py-1 text-[10px] font-bold bg-[#F5F8F5] hover:bg-[#17613A] text-[#17613A] hover:text-white border border-[#E5E7EB] rounded shrink-0"
                           >
@@ -836,7 +1130,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           <button
                             type="button"
                             onClick={() => navigateToPath(`/agriculture/${a.section}`)}
-                            className="text-left min-w-0 flex-1"
+                            className="text-start min-w-0 flex-1"
                           >
                             <div className="text-[10px] font-bold text-[#F47721] uppercase">
                               {t(`agriculture.sections.${a.section}.label`, { defaultValue: a.section })}
@@ -851,7 +1145,14 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           <button
                             type="button"
                             onClick={() =>
-                              void submitChatText(`Tell me complete details about ${a.title} (${a.section})`)
+                              void submitChatText(
+                                t('chatbot.agriDetailsPrompt', {
+                                  title: tr(a.title),
+                                  section: t(`agriculture.sections.${a.section}.label`, {
+                                    defaultValue: a.section,
+                                  }),
+                                })
+                              )
                             }
                             className="px-2 py-1 text-[10px] font-bold bg-[#F5F8F5] hover:bg-[#17613A] text-[#17613A] hover:text-white border border-[#E5E7EB] rounded shrink-0"
                           >
@@ -873,7 +1174,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   if (embedded) return chatBody;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50">
+    <div className="fixed bottom-4 end-4 z-50">
       {open ? (
         chatBody
       ) : (
@@ -881,12 +1182,12 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
           type="button"
           onClick={() => setOpen(true)}
           aria-label={t('chatbot.openAssistantAria')}
-          className="group inline-flex items-center gap-2.5 pl-2 pr-4 py-2 bg-[#F47721] hover:bg-[#d96312] text-white font-bold text-sm rounded-full shadow-xl border-2 border-white/90 transition-all"
+          className="group inline-flex items-center gap-2.5 ps-2 pe-4 py-2 bg-[#F47721] hover:bg-[#d96312] text-white font-bold text-sm rounded-full shadow-xl border-2 border-white/90 transition-all"
         >
           <span className="w-10 h-10 rounded-full bg-white flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
             <ChatbotIcon className="w-8 h-8 text-[#17613A]" />
           </span>
-          <span className="flex flex-col items-start leading-tight text-left">
+          <span className="flex flex-col items-start leading-tight text-start">
             <span>{t('chatbot.askBrandBtn')}</span>
             <span className="text-[10px] font-medium text-white/90 inline-flex items-center gap-1">
               <Mic className="w-2.5 h-2.5" aria-hidden="true" />

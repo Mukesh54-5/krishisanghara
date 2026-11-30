@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -76,27 +76,34 @@ export const DashboardPage: React.FC = () => {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
+  const hasLoadedDashRef = useRef(false);
+
   const loadData = useCallback(
-    async (authToken: string) => {
-      setLoadingDash(true);
+    async (authToken: string, silent = false) => {
+      if (!silent && !hasLoadedDashRef.current) {
+        setLoadingDash(true);
+      }
       try {
         const data = await fetchDashboard(authToken, currentLang);
         setRecommendations(data.recommendations || []);
         setRecentlyViewed(data.recentlyViewed || []);
         if (data.profile) {
           setProfileState(data.profile);
-          setFullName(data.profile.fullName || '');
-          setAge(data.profile.age ? String(data.profile.age) : '');
-          setGender(data.profile.gender || '');
-          setState(data.profile.state || 'Karnataka');
-          setDistrict(data.profile.district || '');
-          setVillage(data.profile.village || '');
-          setFarmerCategory(data.profile.farmerCategory || 'Small (1-2 ha)');
-          setLandHoldingAcres(data.profile.landHoldingAcres || '');
-          setMainCrop(data.profile.mainCrop || '');
-          setIrrigationAvailability(data.profile.irrigationAvailability || 'Rainfed');
-          setFarmingType(data.profile.farmingType || 'Traditional / Rainfed');
+          if (!silent || !hasLoadedDashRef.current) {
+            setFullName(data.profile.fullName || '');
+            setAge(data.profile.age ? String(data.profile.age) : '');
+            setGender(data.profile.gender || '');
+            setState(data.profile.state || 'Karnataka');
+            setDistrict(data.profile.district || '');
+            setVillage(data.profile.village || '');
+            setFarmerCategory(data.profile.farmerCategory || 'Small (1-2 ha)');
+            setLandHoldingAcres(data.profile.landHoldingAcres || '');
+            setMainCrop(data.profile.mainCrop || '');
+            setIrrigationAvailability(data.profile.irrigationAvailability || 'Rainfed');
+            setFarmingType(data.profile.farmingType || 'Traditional / Rainfed');
+          }
         }
+        hasLoadedDashRef.current = true;
       } finally {
         setLoadingDash(false);
       }
@@ -106,7 +113,7 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     if (token) {
-      void loadData(token);
+      void loadData(token, hasLoadedDashRef.current);
     }
   }, [token, loadData]);
 
@@ -118,7 +125,7 @@ export const DashboardPage: React.FC = () => {
 
   const dynamicTexts = useMemo(() => {
     return [
-      ...recommendations.flatMap((r) => [r.scheme.name, r.scheme.benefits]),
+      ...recommendations.flatMap((r) => [r.scheme.name, r.scheme.benefits, ...r.reasons]),
       ...recentlyViewed.map((s) => s.shortName),
       profile?.district,
       profile?.mainCrop,
@@ -190,7 +197,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTab('overview')}
-                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-left whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap ${
                   tab === 'overview'
                     ? 'bg-[#17613A] text-white'
                     : 'text-[#303030] hover:bg-[#F5F8F5]'
@@ -203,7 +210,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTab('profile')}
-                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-left whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap ${
                   tab === 'profile'
                     ? 'bg-[#17613A] text-white'
                     : 'text-[#303030] hover:bg-[#F5F8F5]'
@@ -216,7 +223,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTab('recommendations')}
-                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-left whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap ${
                   tab === 'recommendations'
                     ? 'bg-[#17613A] text-white'
                     : 'text-[#303030] hover:bg-[#F5F8F5]'
@@ -328,7 +335,9 @@ export const DashboardPage: React.FC = () => {
                           </h3>
                           <ul className="mt-2.5 space-y-1 text-xs text-[#303030]/90 list-disc pl-4">
                             {rec.reasons.slice(0, 2).map((r, i) => (
-                              <li key={i}>{r}</li>
+                              <li key={i}>
+                                <TranslatedText text={r} />
+                              </li>
                             ))}
                           </ul>
                         </div>
@@ -639,7 +648,9 @@ export const DashboardPage: React.FC = () => {
                       </p>
                       <ul className="mt-1 space-y-1 text-xs text-[#303030]/90 list-disc pl-4">
                         {rec.reasons.map((r, i) => (
-                          <li key={i}>{r}</li>
+                          <li key={i}>
+                            <TranslatedText text={r} />
+                          </li>
                         ))}
                       </ul>
                     </div>

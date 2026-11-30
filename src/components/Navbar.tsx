@@ -1,11 +1,29 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Globe, Menu, X, User, LogOut, ShieldCheck, MapPin } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Globe,
+  Languages,
+  LogOut,
+  MapPin,
+  Menu,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ChatbotIcon } from './ChatbotIcon';
 
-import { getNormalizedLang } from '../translations/i18n';
+import {
+  changePortalLanguage,
+  ensureLanguageLoaded,
+  getNormalizedLang,
+  preloadAllLocaleBundles,
+} from '../translations/i18n';
+import { useDynamicTranslation } from '../context/DynamicTranslationContext';
+import { SUPPORTED_LANGUAGES, getLanguageMeta } from '../translations/languages';
 
 interface DropdownItem {
   label: string;
@@ -14,7 +32,9 @@ interface DropdownItem {
 
 export const Navbar: React.FC = () => {
   const { t, i18n } = useTranslation();
+  const { prefetchLanguageBundle } = useDynamicTranslation();
   const currentLang = getNormalizedLang(i18n.language);
+  const currentLangMeta = getLanguageMeta(currentLang);
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -22,12 +42,38 @@ export const Navbar: React.FC = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [mobileExpanded, setMobileExpanded] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setOpenDropdown(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenDropdown(null);
+        setMobileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, []);
 
   const changeLang = (code: string) => {
-    i18n.changeLanguage(code);
-    localStorage.setItem('farmer_portal_lang', code);
     setOpenDropdown(null);
     setMobileOpen(false);
+    void changePortalLanguage(code);
+    void prefetchLanguageBundle(getNormalizedLang(code));
+  };
+
+  const warmLang = (code: string) => {
+    void ensureLanguageLoaded(code);
+    void prefetchLanguageBundle(getNormalizedLang(code));
   };
 
   const handleLogout = async () => {
@@ -58,6 +104,61 @@ export const Navbar: React.FC = () => {
     { label: t('nav.foreignAgTech'), to: '/agriculture/technology?focus=foreign' },
   ];
 
+  const renderSingleColumnLangMenu = (alignClass = 'end-0') => (
+    <div
+      className={`absolute ${alignClass} top-full mt-1 w-72 sm:w-80 max-h-[65vh] overflow-y-auto bg-white text-[#303030] border border-[#E5E7EB] rounded-xl shadow-xl z-50 p-1.5 flex flex-col gap-0.5`}
+      role="menu"
+      aria-label={t('nav.selectLanguage')}
+    >
+      <div className="px-3 py-2 border-b border-[#E5E7EB] mb-1 flex items-center gap-2 text-xs font-bold text-[#17613A]">
+        <Languages className="w-3.5 h-3.5 text-[#F47721] shrink-0" aria-hidden="true" />
+        <span className="truncate">{t('nav.selectLanguage')}</span>
+      </div>
+
+      {SUPPORTED_LANGUAGES.map((lang) => {
+        const active = currentLang === lang.code;
+        return (
+          <button
+            key={lang.code}
+            type="button"
+            role="menuitemradio"
+            aria-checked={active}
+            onMouseEnter={() => warmLang(lang.code)}
+            onFocus={() => warmLang(lang.code)}
+            onClick={() => changeLang(lang.code)}
+            className={`w-full text-start px-3 py-2.5 rounded-lg text-sm transition-colors flex items-center justify-between gap-3 min-h-[42px] shrink-0 ${
+              active
+                ? 'bg-[#E8F3EC] text-[#17613A] font-semibold border border-[#17613A]/25'
+                : 'hover:bg-[#F5F8F5] text-[#303030] border border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Globe
+                className={`w-4 h-4 shrink-0 ${
+                  active ? 'text-[#17613A]' : 'text-[#303030]/45'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="flex flex-col min-w-0 leading-tight">
+                <span className="truncate font-semibold">{lang.nativeName}</span>
+                <span
+                  className={`text-[11px] truncate ${
+                    active ? 'text-[#17613A]/80 font-medium' : 'text-[#303030]/65 font-normal'
+                  }`}
+                >
+                  {lang.englishName}
+                </span>
+              </span>
+            </span>
+            {active && (
+              <Check className="w-4 h-4 shrink-0 text-[#17613A]" aria-hidden="true" />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   const renderDesktopDropdown = (
     keyName: string,
     label: string,
@@ -86,7 +187,7 @@ export const Navbar: React.FC = () => {
         </button>
 
         {isOpen && (
-          <div className="absolute left-0 top-full w-max bg-white text-[#303030] border border-[#E5E7EB] shadow-lg z-50 py-1">
+          <div className="absolute start-0 top-full w-max bg-white text-[#303030] border border-[#E5E7EB] shadow-lg z-50 py-1">
             {items.map((item) => (
               <Link
                 key={item.to + item.label}
@@ -110,7 +211,7 @@ export const Navbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setMobileExpanded(expanded ? null : keyName)}
-          className="w-full flex items-center justify-between px-4 py-3 text-left text-sm font-medium text-white hover:bg-[#207747]"
+          className="w-full flex items-center justify-between px-4 py-3 text-start text-sm font-medium text-white hover:bg-[#207747]"
         >
           <span>{label}</span>
           <ChevronDown
@@ -138,6 +239,7 @@ export const Navbar: React.FC = () => {
 
   return (
     <nav
+      ref={navRef}
       className="sticky top-0 z-40 w-full bg-[#17613A] text-white shadow-sm border-b border-[#114B2C]"
       aria-label={t('nav.mainAria')}
     >
@@ -174,60 +276,33 @@ export const Navbar: React.FC = () => {
               <span>{t('nav.agriMap')}</span>
             </Link>
 
-            {/* Language Selector Dropdown */}
-            <div
-              className="relative"
-              onMouseEnter={() => setOpenDropdown('lang')}
-              onMouseLeave={() => setOpenDropdown(null)}
-            >
+            {/* Single-Column Vertical Language Selector Dropdown (All 23 Supported Indian Languages) */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => setOpenDropdown(openDropdown === 'lang' ? null : 'lang')}
-                className="flex items-center gap-1.5 px-2 xl:px-2.5 py-3.5 text-sm font-medium text-white hover:text-[#F47721] whitespace-nowrap shrink-0 transition-colors"
+                onMouseEnter={() => preloadAllLocaleBundles()}
+                onClick={() => {
+                  preloadAllLocaleBundles();
+                  setOpenDropdown(openDropdown === 'lang' ? null : 'lang');
+                }}
+                className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-3.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  openDropdown === 'lang' ? 'text-[#F47721]' : 'text-white hover:text-[#F47721]'
+                }`}
                 aria-expanded={openDropdown === 'lang'}
+                aria-haspopup="menu"
+                aria-label={t('nav.selectLanguage')}
               >
                 <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {currentLang === 'hi'
-                    ? 'हिंदी'
-                    : currentLang === 'kn'
-                    ? 'ಕನ್ನಡ'
-                    : 'English'}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{currentLangMeta.nativeName}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                    openDropdown === 'lang' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
 
-              {openDropdown === 'lang' && (
-                <div className="absolute right-0 top-full w-40 bg-white text-[#303030] border border-[#E5E7EB] shadow-lg z-50 py-1">
-                  <button
-                    type="button"
-                    onClick={() => changeLang('en')}
-                    className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F5F8F5] ${
-                      currentLang === 'en' ? 'font-bold text-[#17613A]' : ''
-                    }`}
-                  >
-                    English
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => changeLang('hi')}
-                    className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F5F8F5] ${
-                      currentLang === 'hi' ? 'font-bold text-[#17613A]' : ''
-                    }`}
-                  >
-                    हिंदी (Hindi)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => changeLang('kn')}
-                    className={`w-full text-left px-4 py-2 text-sm hover:bg-[#F5F8F5] ${
-                      currentLang === 'kn' ? 'font-bold text-[#17613A]' : ''
-                    }`}
-                  >
-                    ಕನ್ನಡ (Kannada)
-                  </button>
-                </div>
-              )}
+              {openDropdown === 'lang' && renderSingleColumnLangMenu('end-0')}
             </div>
 
             <Link
@@ -301,11 +376,14 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
 
-        {/* Mobile Header Bar */}
+        {/* Mobile / Tablet Header Bar */}
         <div className="flex lg:hidden items-center justify-between py-2.5">
           <button
             type="button"
-            onClick={() => setMobileOpen(!mobileOpen)}
+            onClick={() => {
+              setOpenDropdown(null);
+              setMobileOpen(!mobileOpen);
+            }}
             className="inline-flex items-center gap-2 px-2 py-1.5 text-sm font-medium text-white hover:bg-[#207747] rounded min-h-[40px]"
             aria-label={t('nav.toggleMenu')}
             aria-expanded={mobileOpen}
@@ -315,17 +393,31 @@ export const Navbar: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-2">
-            {/* Compact Language Quick-Switch on Mobile */}
-            <select
-              aria-label={t('nav.selectLanguage')}
-              value={currentLang}
-              onChange={(e) => changeLang(e.target.value)}
-              className="bg-[#207747] text-white text-xs font-medium px-2.5 py-1.5 rounded border border-white/20 min-h-[36px]"
-            >
-              <option value="en">EN</option>
-              <option value="hi">हिंदी</option>
-              <option value="kn">ಕನ್ನಡ</option>
-            </select>
+            {/* Single-Column Vertical Language Switcher on Mobile & Tablet */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  preloadAllLocaleBundles();
+                  setOpenDropdown(openDropdown === 'mobileLang' ? null : 'mobileLang');
+                }}
+                aria-label={t('nav.selectLanguage')}
+                aria-expanded={openDropdown === 'mobileLang'}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-1.5 bg-[#207747] hover:bg-[#1a633b] text-white text-xs font-medium px-2.5 py-1.5 rounded border border-white/20 min-h-[36px] max-w-[155px]"
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{currentLangMeta.nativeName}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                    openDropdown === 'mobileLang' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {openDropdown === 'mobileLang' && renderSingleColumnLangMenu('end-0')}
+            </div>
 
             {user ? (
               <Link
@@ -441,3 +533,4 @@ export const Navbar: React.FC = () => {
     </nav>
   );
 };
+

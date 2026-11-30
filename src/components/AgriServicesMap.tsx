@@ -82,6 +82,7 @@ function buildPlacePopupElement(
     directionsShort: string;
     mapsShort: string;
     showRoute: string;
+    kmUnit: string;
   },
   onShowRoute?: (place: AgriPlaceItem) => void
 ): HTMLElement {
@@ -103,7 +104,7 @@ function buildPlacePopupElement(
   if (typeof place.distanceKm === 'number') {
     const distEl = document.createElement('div');
     distEl.className = 'text-[11px] font-semibold text-[#207747] tabular-nums';
-    distEl.textContent = `${place.distanceKm.toFixed(1)} km`;
+    distEl.textContent = `${place.distanceKm.toFixed(1)} ${labels.kmUnit}`;
     wrapper.appendChild(distEl);
   }
 
@@ -324,6 +325,7 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
             directionsShort: t('agriMap.directionsShort'),
             mapsShort: t('agriMap.mapsShort'),
             showRoute: t('agriMap.showRoute'),
+            kmUnit: t('agriMap.kmUnit'),
           },
           onShowRouteRef.current
         ),

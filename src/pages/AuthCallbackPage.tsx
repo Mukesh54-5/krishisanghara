@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getSupabaseClient } from '../lib/supabase';
@@ -18,11 +19,14 @@ function parseHashParams(hash: string): URLSearchParams {
 }
 
 export const AuthCallbackPage: React.FC = () => {
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { syncSupabaseSession, updatePassword } = useAuth();
 
-  const [statusMessage, setStatusMessage] = useState('Completing authentication...');
+  const [statusKey, setStatusKey] = useState<'authCallback.completingAuth' | 'authCallback.setNewPasswordPrompt'>(
+    'authCallback.completingAuth'
+  );
   const [error, setError] = useState<string | null>(null);
   const [recoveryMode, setRecoveryMode] = useState(false);
 
@@ -64,9 +68,7 @@ export const AuthCallbackPage: React.FC = () => {
         const sb = await getSupabaseClient();
         if (!sb) {
           if (active) {
-            setError(
-              'Supabase browser configuration is missing. Please verify VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.'
-            );
+            setError(t('authCallback.missingSupabaseConfig'));
           }
           return;
         }
@@ -101,9 +103,7 @@ export const AuthCallbackPage: React.FC = () => {
 
         if (!session?.access_token) {
           if (active) {
-            setError(
-              'Authentication session could not be verified or has expired. Please try signing in again.'
-            );
+            setError(t('authCallback.sessionExpired'));
           }
           return;
         }
@@ -117,7 +117,7 @@ export const AuthCallbackPage: React.FC = () => {
 
         if (flowType === 'recovery') {
           setRecoveryMode(true);
-          setStatusMessage('Set a new password for your account.');
+          setStatusKey('authCallback.setNewPasswordPrompt');
           return;
         }
 
@@ -132,7 +132,7 @@ export const AuthCallbackPage: React.FC = () => {
           setError(
             err instanceof Error
               ? err.message
-              : 'Unable to complete authentication callback.'
+              : t('authCallback.callbackErrorFallback')
           );
         }
       }
@@ -141,30 +141,30 @@ export const AuthCallbackPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [navigate, searchParams, syncSupabaseSession]);
+  }, [navigate, searchParams, syncSupabaseSession, t]);
 
   const handlePasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters long.');
+      setError(t('authCallback.passwordLengthError'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('Password and Confirm Password do not match.');
+      setError(t('authCallback.passwordMismatchError'));
       return;
     }
 
     setUpdatingPassword(true);
     try {
       await updatePassword(newPassword);
-      setRecoverySuccess('Your password has been updated successfully.');
+      setRecoverySuccess(t('authCallback.passwordUpdated'));
       setTimeout(() => {
         navigate('/dashboard', { replace: true });
       }, 1200);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update password.');
+      setError(err instanceof Error ? err.message : t('authCallback.passwordUpdateError'));
     } finally {
       setUpdatingPassword(false);
     }
@@ -174,13 +174,13 @@ export const AuthCallbackPage: React.FC = () => {
     <div className="max-w-md mx-auto px-4 py-12">
       <div className="bg-white border border-[#E5E7EB] rounded-md p-6 sm:p-8">
         <span className="text-xs font-bold uppercase tracking-wider text-[#F47721]">
-          Account Authentication
+          {t('authCallback.badge')}
         </span>
 
         {error ? (
           <div className="mt-2 space-y-4">
             <h1 className="text-xl font-extrabold text-[#17613A]">
-              Authentication Could Not Be Completed
+              {t('authCallback.errorTitle')}
             </h1>
             <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3">
               <TranslatedText text={error} />
@@ -189,26 +189,28 @@ export const AuthCallbackPage: React.FC = () => {
               to="/login"
               className="inline-flex w-full justify-center py-2.5 px-4 bg-[#17613A] hover:bg-[#207747] text-white text-sm font-semibold rounded transition-colors"
             >
-              Return to Login
+              {t('authCallback.returnToLogin')}
             </Link>
           </div>
         ) : recoveryMode ? (
           <div className="mt-2">
-            <h1 className="text-2xl font-extrabold text-[#17613A]">Set New Password</h1>
+            <h1 className="text-2xl font-extrabold text-[#17613A]">
+              {t('authCallback.setNewPasswordTitle')}
+            </h1>
             <p className="mt-1.5 text-sm text-[#303030]/80">
-              Enter a new password for your KRISHI SANGRAH account.
+              {t('authCallback.setNewPasswordDesc')}
             </p>
 
             {recoverySuccess && (
               <div className="mt-4 bg-[#F5F8F5] border border-[#207747]/40 text-[#17613A] text-xs rounded p-3">
-                <TranslatedText text={recoverySuccess} />
+                {recoverySuccess}
               </div>
             )}
 
             <form onSubmit={handlePasswordUpdate} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#17613A] mb-1">
-                  New Password
+                  {t('authCallback.newPasswordLabel')}
                 </label>
                 <div className="relative">
                   <input
@@ -217,12 +219,13 @@ export const AuthCallbackPage: React.FC = () => {
                     minLength={6}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder={t('authCallback.newPasswordPlaceholder')}
                     className="w-full px-3 py-2 pr-10 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#303030]/60 hover:text-[#17613A]"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -232,7 +235,7 @@ export const AuthCallbackPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-[#17613A] mb-1">
-                  Confirm New Password
+                  {t('authCallback.confirmPasswordLabel')}
                 </label>
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -240,7 +243,7 @@ export const AuthCallbackPage: React.FC = () => {
                   minLength={6}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter new password"
+                  placeholder={t('authCallback.confirmPasswordPlaceholder')}
                   className="w-full px-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
                 />
               </div>
@@ -250,18 +253,18 @@ export const AuthCallbackPage: React.FC = () => {
                 disabled={updatingPassword}
                 className="w-full py-2.5 bg-[#17613A] hover:bg-[#207747] disabled:opacity-60 text-white text-sm font-semibold rounded transition-colors"
               >
-                {updatingPassword ? 'Updating Password...' : 'Update Password'}
+                {updatingPassword
+                  ? t('authCallback.updatingPassword')
+                  : t('authCallback.updatePasswordBtn')}
               </button>
             </form>
           </div>
         ) : (
           <div className="mt-3 flex flex-col items-center text-center py-6 space-y-3">
             <Loader2 className="w-7 h-7 text-[#17613A] animate-spin" />
-            <h1 className="text-lg font-bold text-[#17613A]">
-              <TranslatedText text={statusMessage} />
-            </h1>
+            <h1 className="text-lg font-bold text-[#17613A]">{t(statusKey)}</h1>
             <p className="text-xs text-[#303030]/75">
-              Synchronizing your farmer profile with Supabase...
+              {t('authCallback.syncingProfile')}
             </p>
           </div>
         )}

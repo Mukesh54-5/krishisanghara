@@ -3,9 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Search, Filter } from 'lucide-react';
 import { SchemeCard } from '../components/SchemeCard';
-import { TranslatedText } from '../context/DynamicTranslationContext';
+import { TranslatedText, useDynamicTranslation } from '../context/DynamicTranslationContext';
 import { fetchSchemes } from '../services/api';
-import { tEnum } from '../translations/i18n';
+import { getNormalizedLang, tEnum } from '../translations/i18n';
 import { INDIAN_STATES, type Scheme } from '../types';
 
 const SCHEME_CATEGORIES = [
@@ -31,7 +31,9 @@ const FARMER_CATEGORIES = [
 ];
 
 export const SchemesPage: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const currentLang = getNormalizedLang(i18n.language);
+  const { requestTranslation } = useDynamicTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [search, setSearch] = useState(searchParams.get('search') || '');
@@ -44,6 +46,7 @@ export const SchemesPage: React.FC = () => {
   const [schemes, setSchemes] = useState<Scheme[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const lastQuerySigRef = useRef<string>('');
 
   useEffect(() => {
     const paramLevel = searchParams.get('level');
@@ -58,8 +61,17 @@ export const SchemesPage: React.FC = () => {
   }, [searchParams]);
 
   useEffect(() => {
+    const querySig = `${search.trim()}|${level}|${category}|${stateFilter}|${farmerCategory}|${sort}`;
+    // If search is empty, /api/schemes returns identical canonical data regardless of language
+    if (!search.trim() && lastQuerySigRef.current === querySig && schemes.length > 0) {
+      return;
+    }
+
     let active = true;
-    setLoading(true);
+    const isInitialLoad = schemes.length === 0;
+    if (isInitialLoad) {
+      setLoading(true);
+    }
     setError(null);
 
     fetchSchemes({
@@ -69,9 +81,13 @@ export const SchemesPage: React.FC = () => {
       state: stateFilter,
       farmerCategory,
       sort,
+      lang: currentLang,
     })
       .then((rows) => {
-        if (active) setSchemes(rows);
+        if (active) {
+          lastQuerySigRef.current = querySig;
+          setSchemes(rows);
+        }
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : t('schemes.loadError'));
@@ -83,7 +99,16 @@ export const SchemesPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [search, level, category, stateFilter, farmerCategory, sort, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, level, category, stateFilter, farmerCategory, sort, currentLang, t]);
+
+  // Bulk-prefetch visible scheme card texts together so cards translate simultaneously
+  useEffect(() => {
+    if (currentLang === 'en' || schemes.length === 0) return;
+    requestTranslation(
+      schemes.flatMap((s) => [s.shortName, s.name, s.overview, s.benefits, s.eligibilitySummary])
+    );
+  }, [currentLang, schemes, requestTranslation]);
 
   const handleStateChange = (nextState: string) => {
     setStateFilter(nextState);
@@ -151,7 +176,7 @@ export const SchemesPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">
           <div className="relative lg:col-span-2">
             <Search
-              className="w-4 h-4 text-[#303030]/50 absolute left-3 top-1/2 -translate-y-1/2"
+              className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
             />
             <input
@@ -160,7 +185,7 @@ export const SchemesPage: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t('schemes.searchPlaceholder')}
-              className="w-full pl-9 pr-3 py-2 text-sm border border-[#E5E7EB] rounded-lg focus:outline-none focus:border-[#17613A]"
+              className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded-lg focus:outline-none focus:border-[#17613A]"
             />
           </div>
 

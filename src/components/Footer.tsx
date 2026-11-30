@@ -9,7 +9,7 @@ export const Footer: React.FC = () => {
   return (
     <footer className="w-full bg-[#17613A] text-white border-t-4 border-[#F47721]">
       <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row lg:justify-evenly lg:items-start gap-8 lg:gap-0 text-center sm:text-left">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row lg:justify-evenly lg:items-start gap-8 lg:gap-0 text-center sm:text-start">
           {/* Project Overview */}
           <div className="space-y-3 lg:max-w-[270px] lg:shrink-0">
             <div>
@@ -17,10 +17,7 @@ export const Footer: React.FC = () => {
                 {t('header.title')}
               </h3>
               <p className="text-xs font-semibold text-white mt-1.5 leading-relaxed">
-                {t('header.hindiTitle')}
-              </p>
-              <p className="text-xs font-semibold text-white mt-1 leading-relaxed">
-                {t('header.kannadaTitle')}
+                {t('header.tagline')}
               </p>
             </div>
             <p className="text-sm text-white/85 leading-relaxed pt-0.5">

@@ -18,7 +18,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { fetchWeather } from '../services/api';
-import { useTranslatedTexts } from '../context/DynamicTranslationContext';
+import { TranslatedText, useTranslatedTexts } from '../context/DynamicTranslationContext';
 import { getNormalizedLang } from '../translations/i18n';
 import { AgriServicesMap } from './AgriServicesMap';
 import type { WeatherReport } from '../types';
@@ -70,9 +70,19 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
     location: defaultLocation,
   });
 
+  const reportRef = useRef<WeatherReport | null>(null);
+  reportRef.current = report;
+  const loadedLocationRef = useRef<string | null>(null);
+
   const loadWeather = useCallback(
-    async (params: { location?: string; lat?: number; lng?: number }, langOverride?: string) => {
-      setLoading(true);
+    async (
+      params: { location?: string; lat?: number; lng?: number },
+      langOverride?: string,
+      silent = false
+    ) => {
+      if (!silent) {
+        setLoading(true);
+      }
       setErrorMsg(null);
       lastQueryRef.current = params;
       try {
@@ -82,19 +92,36 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
         });
         setReport(data);
       } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : t('weather.fetchError')
-        );
+        if (!silent) {
+          setErrorMsg(
+            err instanceof Error ? err.message : t('weather.fetchError')
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!silent) {
+          setLoading(false);
+        }
       }
     },
     [currentLang, t]
   );
 
   useEffect(() => {
-    setQueryInput(defaultLocation);
-    void loadWeather({ location: defaultLocation }, currentLang);
+    if (loadedLocationRef.current !== defaultLocation) {
+      loadedLocationRef.current = defaultLocation;
+      setQueryInput(defaultLocation);
+      void loadWeather({ location: defaultLocation }, currentLang, false);
+      return;
+    }
+    const existing = reportRef.current;
+    if (!existing) return;
+    // If existing report already uses pure English strings, DynamicTranslationContext translates all fields cleanly with 0 network latency.
+    const hasNonAsciiTelemetry = Boolean(
+      existing.current?.conditionText && /[^\x00-\x7F]/.test(existing.current.conditionText)
+    );
+    if (hasNonAsciiTelemetry) {
+      void loadWeather(lastQueryRef.current, currentLang, true);
+    }
   }, [defaultLocation, currentLang, loadWeather]);
 
   const weatherDynamicTexts = useMemo(() => {
@@ -103,7 +130,8 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
       report.locationName,
       report.current.conditionText,
       report.current.windDirection,
-      ...(report.daily ?? []).map((d) => d?.conditionText),
+      ...(report.advisories ?? []).flatMap((a) => [a.activity, a.guidance]),
+      ...(report.daily ?? []).flatMap((d) => [d?.conditionText, d?.dayName, d?.dateLabel]),
     ];
   }, [report]);
 
@@ -173,7 +201,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
         <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 sm:w-56">
             <Search
-              className="w-4 h-4 text-[#303030]/50 absolute left-2.5 top-1/2 -translate-y-1/2"
+              className="w-4 h-4 text-[#303030]/50 absolute start-2.5 top-1/2 -translate-y-1/2"
               aria-hidden="true"
             />
             <input
@@ -182,7 +210,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
               onChange={(e) => setQueryInput(e.target.value)}
               placeholder={t('weather.searchPlaceholder')}
               aria-label={t('weather.searchAria')}
-              className="w-full pl-8 pr-3 py-2 text-xs sm:text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
+              className="w-full ps-8 pe-3 py-2 text-xs sm:text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
             />
           </div>
           <button
@@ -230,7 +258,9 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
         <div className="mt-4 bg-red-50 border border-red-200 rounded p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs sm:text-sm text-red-800">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{errorMsg}</span>
+            <span>
+              <TranslatedText text={errorMsg} />
+            </span>
           </div>
           <button
             type="button"
@@ -270,7 +300,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                   )}
                 </div>
               </div>
-              <div className="text-right text-xs text-[#303030]/75 tabular-nums">
+              <div className="text-end text-xs text-[#303030]/75 tabular-nums">
                 <div>{t('weather.rainChance')}</div>
                 <div className="text-lg font-bold text-[#17613A]">
                   {report.current.rainProbability}%
@@ -354,14 +384,14 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wide">
-                      {adv.activity}
+                      {tr(adv.activity)}
                     </span>
                     <span className="text-xs font-bold px-2 py-0.5 border border-current/25 rounded bg-white/70">
                       {t(`weather.statuses.${adv.status}`, { defaultValue: adv.status })}
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed opacity-90">
-                    {adv.guidance}
+                    {tr(adv.guidance)}
                   </p>
                 </div>
               ))}
@@ -418,8 +448,8 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                     className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs sm:text-sm"
                   >
                     <div className="w-24 shrink-0">
-                      <span className="font-bold text-[#17613A]">{d.dayName}</span>{' '}
-                      <span className="text-xs text-[#303030]/70">{d.dateLabel}</span>
+                      <span className="font-bold text-[#17613A]">{tr(d.dayName)}</span>{' '}
+                      <span className="text-xs text-[#303030]/70">{tr(d.dateLabel)}</span>
                     </div>
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <WeatherIcon
@@ -432,7 +462,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                     <div className="text-xs text-[#207747] font-medium tabular-nums shrink-0">
                       {t('weather.rainPctLabel', { pct: d.rainProbability })}
                     </div>
-                    <div className="text-xs sm:text-sm font-bold text-[#17613A] tabular-nums shrink-0 w-16 text-right">
+                    <div className="text-xs sm:text-sm font-bold text-[#17613A] tabular-nums shrink-0 w-16 text-end">
                       {d.maxTempC !== null ? `${Math.round(d.maxTempC)}°` : '--'} /{' '}
                       <span className="font-normal text-[#303030]/75">
                         {d.minTempC !== null ? `${Math.round(d.minTempC)}°` : '--'}

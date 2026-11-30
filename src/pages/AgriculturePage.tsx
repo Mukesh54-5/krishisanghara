@@ -151,7 +151,7 @@ const AgricultureCard: React.FC<{
 
 export const AgriculturePage: React.FC = () => {
   const { t } = useTranslation();
-  const { tr } = useDynamicTranslation();
+  const { lang: currentLang, tr, requestTranslation } = useDynamicTranslation();
   const { section = 'crop' } = useParams<{ section: string }>();
   const [searchParams] = useSearchParams();
   const focus = searchParams.get('focus');
@@ -201,10 +201,32 @@ export const AgriculturePage: React.FC = () => {
       const matchesCat = selectedCategory === 'All' || cat === selectedCategory;
       const q = searchQuery.trim().toLowerCase();
       if (!q) return matchesCat;
-      const hay = `${item.title} ${tr(item.title)} ${item.subtitle} ${tr(item.subtitle)} ${item.summary} ${tr(item.summary)} ${Object.values(item.details).join(' ')} ${(item.highlights || []).join(' ')}`.toLowerCase();
+      const detailHay = Object.entries(item.details || {})
+        .map(([k, v]) => `${k} ${tr(k)} ${v} ${tr(v)}`)
+        .join(' ');
+      const highlightHay = (item.highlights || [])
+        .map((h) => `${h} ${tr(h)}`)
+        .join(' ');
+      const hay = `${item.title} ${tr(item.title)} ${item.subtitle} ${tr(item.subtitle)} ${item.summary} ${tr(item.summary)} ${detailHay} ${highlightHay}`.toLowerCase();
       return matchesCat && hay.includes(q);
     });
   }, [items, selectedCategory, searchQuery, tr]);
+
+  // Bulk-prefetch all detail keys + top visible items in parallel so cards update simultaneously
+  useEffect(() => {
+    if (currentLang === 'en' || filteredItems.length === 0) return;
+    const allDetailKeys = new Set<string>();
+    for (const item of items) {
+      for (const k of Object.keys(item.details || {})) {
+        allDetailKeys.add(k);
+      }
+    }
+    const visibleBatch = filteredItems.slice(0, 14).flatMap((item) => {
+      const detailVals = Object.values(item.details || {});
+      return [item.title, item.subtitle, item.summary, ...detailVals, ...(item.highlights || [])];
+    });
+    requestTranslation([...allDetailKeys, ...visibleBatch]);
+  }, [currentLang, items, filteredItems, requestTranslation]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-8">
@@ -244,7 +266,7 @@ export const AgriculturePage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search
-              className="w-4 h-4 text-[#303030]/50 absolute left-3 top-1/2 -translate-y-1/2"
+              className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
             />
             <input
@@ -252,7 +274,7 @@ export const AgriculturePage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={activePlaceholder}
-              className="w-full pl-9 pr-3 py-2 text-sm border border-[#E5E7EB] rounded-lg focus:outline-none focus:border-[#17613A]"
+              className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded-lg focus:outline-none focus:border-[#17613A]"
             />
           </div>
           <span className="text-xs font-medium text-[#303030]/75 tabular-nums">

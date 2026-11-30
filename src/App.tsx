@@ -7,7 +7,8 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AuthProvider } from './context/AuthContext';
 import { DynamicTranslationProvider } from './context/DynamicTranslationContext';
-import { getNormalizedLang } from './translations/i18n';
+import i18n, { getNormalizedLang } from './translations/i18n';
+import { isRtlLanguage } from './translations/languages';
 import { MainLayout } from './layouts/MainLayout';
 import { HomePage } from './pages/HomePage';
 import { SchemesPage } from './pages/SchemesPage';
@@ -33,7 +34,7 @@ class AppErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBou
   state: ErrorBoundaryState = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, message: error.message || 'Unexpected application error.' };
+    return { hasError: true, message: error.message || i18n.t('common.unexpectedError') };
   }
 
   componentDidCatch(error: Error) {
@@ -45,14 +46,14 @@ class AppErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBou
       return (
         <div className="min-h-screen bg-[#F5F8F5] flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white border border-[#E5E7EB] rounded-xl p-6 text-center space-y-3">
-            <h1 className="text-lg font-bold text-[#17613A]">Something went wrong</h1>
+            <h1 className="text-lg font-bold text-[#17613A]">{i18n.t('common.somethingWrong')}</h1>
             <p className="text-xs text-[#303030]/80 break-words">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
               className="px-4 py-2 bg-[#17613A] hover:bg-[#207747] text-white text-sm font-semibold rounded"
             >
-              Reload Page
+              {i18n.t('common.reloadPage')}
             </button>
           </div>
         </div>
@@ -68,6 +69,7 @@ export default function App() {
   useEffect(() => {
     const lang = getNormalizedLang(i18n.language);
     document.documentElement.lang = lang;
+    document.documentElement.dir = isRtlLanguage(lang) ? 'rtl' : 'ltr';
     document.title = t('header.title');
   }, [i18n.language, t]);
 

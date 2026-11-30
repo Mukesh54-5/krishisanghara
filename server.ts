@@ -46,12 +46,22 @@ import {
   resolveAndRefreshAuth,
   setSessionCookies,
 } from './src/middleware/auth.ts';
+import {
+  getLanguageMeta,
+  hasTargetRegionalScript,
+  hasWrongIndianScript,
+  NON_ENGLISH_SCRIPT_RE,
+  normalizePortalLangCode,
+  SUPPORTED_LANG_CODES,
+  type SupportedPortalLang,
+} from './src/translations/languages.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 app.set('trust proxy', 1);
+app.use('/api/chatbot/transcribe', express.json({ limit: '15mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 function getGeminiClient() {
@@ -67,36 +77,57 @@ function getGeminiClient() {
   });
 }
 
-type SupportedLang = 'en' | 'hi' | 'kn';
+type SupportedLang = SupportedPortalLang;
 
 function normalizeLang(raw: unknown): SupportedLang {
-  if (typeof raw !== 'string') return 'en';
-  const base = raw.trim().toLowerCase().split('-')[0];
-  if (base === 'hi' || base === 'kn') return base;
-  return 'en';
+  return normalizePortalLangCode(raw);
 }
 
+const PERSISTENT_DYNAMIC_CACHE_DIR = path.join(__dirname, 'data', 'dynamic-translations');
 const TRANSLATION_CACHE_PATH = path.join(os.tmpdir(), 'krishi-sangrah-translations-cache.json');
-const translationMemoryCache: Record<'hi' | 'kn', Map<string, string>> = {
-  hi: new Map<string, string>(),
-  kn: new Map<string, string>(),
-};
+const translationMemoryCache = Object.fromEntries(
+  SUPPORTED_LANG_CODES.map((code) => [code, new Map<string, string>()])
+) as Record<SupportedLang, Map<string, string>>;
+
+function loadCacheEntriesIntoMemory(
+  code: SupportedLang,
+  entriesObj: Record<string, unknown> | undefined
+) {
+  if (!entriesObj || typeof entriesObj !== 'object') return;
+  for (const [k, v] of Object.entries(entriesObj)) {
+    if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, code)) {
+      translationMemoryCache[code].set(k, v);
+    }
+  }
+}
+
+try {
+  if (fs.existsSync(PERSISTENT_DYNAMIC_CACHE_DIR)) {
+    for (const code of SUPPORTED_LANG_CODES) {
+      if (code === 'en') continue;
+      const langFile = path.join(PERSISTENT_DYNAMIC_CACHE_DIR, `${code}.json`);
+      if (fs.existsSync(langFile)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(langFile, 'utf8')) as Record<string, unknown>;
+          loadCacheEntriesIntoMemory(code, parsed);
+        } catch {
+          // Ignore malformed language cache file
+        }
+      }
+    }
+  }
+} catch {
+  // Ignore directory read failure
+}
 
 try {
   if (fs.existsSync(TRANSLATION_CACHE_PATH)) {
-    const rawCache = JSON.parse(fs.readFileSync(TRANSLATION_CACHE_PATH, 'utf8')) as {
-      hi?: Record<string, string>;
-      kn?: Record<string, string>;
-    };
-    if (rawCache.hi) {
-      for (const [k, v] of Object.entries(rawCache.hi)) {
-        translationMemoryCache.hi.set(k, v);
-      }
-    }
-    if (rawCache.kn) {
-      for (const [k, v] of Object.entries(rawCache.kn)) {
-        translationMemoryCache.kn.set(k, v);
-      }
+    const rawCache = JSON.parse(fs.readFileSync(TRANSLATION_CACHE_PATH, 'utf8')) as Record<
+      string,
+      Record<string, unknown> | undefined
+    >;
+    for (const code of SUPPORTED_LANG_CODES) {
+      loadCacheEntriesIntoMemory(code, rawCache[code]);
     }
   }
 } catch {
@@ -109,10 +140,12 @@ function scheduleTranslationCacheFlush() {
   flushTimer = setTimeout(() => {
     flushTimer = null;
     try {
-      const payload = {
-        hi: Object.fromEntries(translationMemoryCache.hi.entries()),
-        kn: Object.fromEntries(translationMemoryCache.kn.entries()),
-      };
+      const payload: Record<string, Record<string, string>> = {};
+      for (const code of SUPPORTED_LANG_CODES) {
+        if (translationMemoryCache[code].size > 0) {
+          payload[code] = Object.fromEntries(translationMemoryCache[code].entries());
+        }
+      }
       fs.writeFileSync(TRANSLATION_CACHE_PATH, JSON.stringify(payload), 'utf8');
     } catch {
       // Ignore disk write failure on read-only FS
@@ -162,13 +195,13 @@ const FARMER_CATEGORY_I18N: Record<string, { hi: string; kn: string }> = {
 };
 
 function localizeStateName(name: string, lang: SupportedLang): string {
-  if (lang === 'en') return name;
-  return STATE_NAMES_I18N[name]?.[lang] ?? name;
+  if (lang === 'hi' || lang === 'kn') return STATE_NAMES_I18N[name]?.[lang] ?? name;
+  return name;
 }
 
 function localizeFarmerCategory(cat: string, lang: SupportedLang): string {
-  if (lang === 'en') return cat;
-  return FARMER_CATEGORY_I18N[cat]?.[lang] ?? cat;
+  if (lang === 'hi' || lang === 'kn') return FARMER_CATEGORY_I18N[cat]?.[lang] ?? cat;
+  return cat;
 }
 
 // Helper for evaluating eligibility of a profile against a scheme
@@ -1040,22 +1073,37 @@ function buildRecommendations(
 app.get('/api/schemes', async (req, res) => {
   try {
     await ensureSeeded();
-    const { search, level, category, state, farmerCategory, sort } = req.query;
+    const { search, level, category, state, farmerCategory, sort, lang: rawLang } = req.query;
+    const lang = normalizeLang(rawLang);
+    const cacheMap = lang !== 'en' ? translationMemoryCache[lang] : null;
 
     let rows = await db.select().from(schemes);
 
     if (search && typeof search === 'string' && search.trim()) {
       const q = search.trim().toLowerCase();
-      rows = rows.filter(
-        (s) =>
+      rows = rows.filter((s) => {
+        const trName = cacheMap?.get(s.name) || '';
+        const trShort = cacheMap?.get(s.shortName) || '';
+        const trOverview = cacheMap?.get(s.overview) || '';
+        const trBenefits = cacheMap?.get(s.benefits) || '';
+        const trCategory = cacheMap?.get(s.category) || '';
+        const trState = cacheMap?.get(s.stateName) || '';
+        return (
           s.name.toLowerCase().includes(q) ||
           s.shortName.toLowerCase().includes(q) ||
           s.stateName.toLowerCase().includes(q) ||
           s.governmentLevel.toLowerCase().includes(q) ||
           s.overview.toLowerCase().includes(q) ||
           s.category.toLowerCase().includes(q) ||
-          s.benefits.toLowerCase().includes(q)
-      );
+          s.benefits.toLowerCase().includes(q) ||
+          trName.toLowerCase().includes(q) ||
+          trShort.toLowerCase().includes(q) ||
+          trOverview.toLowerCase().includes(q) ||
+          trBenefits.toLowerCase().includes(q) ||
+          trCategory.toLowerCase().includes(q) ||
+          trState.toLowerCase().includes(q)
+        );
+      });
     }
     if (level && typeof level === 'string' && level !== 'All') {
       rows = rows.filter((s) => s.governmentLevel.toLowerCase() === level.toLowerCase());
@@ -1183,13 +1231,48 @@ app.post('/api/eligibility/check', optionalAuth, async (req: AuthRequest, res) =
       if (!target) {
         return res.status(404).json({ error: 'Scheme not found.' });
       }
+      const singleResult = evaluateSchemeEligibility(target, profileData, lang);
+      if (lang !== 'en') {
+        const toTr = [
+          singleResult.headline,
+          ...singleResult.reasons,
+          ...singleResult.missingFields,
+          ...singleResult.notes,
+        ];
+        const trMap = await translateBatchServerSafe(lang, toTr);
+        singleResult.headline = trMap[singleResult.headline] || singleResult.headline;
+        singleResult.reasons = singleResult.reasons.map((r) => trMap[r] || r);
+        singleResult.missingFields = singleResult.missingFields.map((f) => trMap[f] || f);
+        singleResult.notes = singleResult.notes.map((n) => trMap[n] || n);
+      }
       return res.json({
-        results: [evaluateSchemeEligibility(target, profileData, lang)],
+        results: [singleResult],
       });
     }
 
     const allSchemes = await db.select().from(schemes);
     const results = allSchemes.map((s) => evaluateSchemeEligibility(s, profileData, lang));
+    if (lang !== 'en') {
+      const uniqueStrs = Array.from(
+        new Set(
+          results.flatMap((r) => [
+            r.headline,
+            ...r.reasons,
+            ...r.missingFields,
+            ...r.notes,
+          ])
+        )
+      ).filter((s) => hasWrongIndianScript(s, lang) || !hasTargetRegionalScript(s, lang));
+      if (uniqueStrs.length > 0) {
+        const trMap = await translateBatchServerSafe(lang, uniqueStrs);
+        for (const r of results) {
+          r.headline = trMap[r.headline] || r.headline;
+          r.reasons = r.reasons.map((reason) => trMap[reason] || reason);
+          r.missingFields = r.missingFields.map((f) => trMap[f] || f);
+          r.notes = r.notes.map((n) => trMap[n] || n);
+        }
+      }
+    }
     res.json({ results });
   } catch (error) {
     console.error('Eligibility check error:', error);
@@ -1210,6 +1293,13 @@ app.get('/api/recommendations', requireAuth, async (req: AuthRequest, res) => {
 
     const allSchemes = await db.select().from(schemes);
     const recommendations = buildRecommendations(allSchemes, profile ?? null, lang);
+    if (lang !== 'en' && lang !== 'hi' && lang !== 'kn') {
+      const uniqueReasons = Array.from(new Set(recommendations.flatMap((r) => r.reasons)));
+      const trMap = await translateBatchServerSafe(lang, uniqueReasons);
+      for (const rec of recommendations) {
+        rec.reasons = rec.reasons.map((r) => trMap[r] || r);
+      }
+    }
 
     res.json({
       profileComplete: Boolean(
@@ -2100,7 +2190,7 @@ async function searchOsmPlacesViaNominatim(opts: {
       const res = await fetch(url.toString(), {
         headers: {
           'User-Agent': OSM_USER_AGENT,
-          'Accept-Language': `${lang},en`,
+          'Accept-Language': 'en',
         },
         signal: AbortSignal.timeout(7000),
       });
@@ -2367,7 +2457,7 @@ app.post('/api/maps/places', async (req, res) => {
         if (typeof elLat !== 'number' || typeof elLng !== 'number') continue;
 
         const tags = el.tags || {};
-        const name = (tags.name || tags['name:en'] || tags.brand || tags.operator || '').trim();
+        const name = (tags['name:en'] || tags.name || tags.brand || tags.operator || '').trim();
         if (!name) continue;
         if (
           !isRelevantOsmPlace({
@@ -2699,10 +2789,10 @@ async function resolveCoordinatesWithNominatim(opts: {
   | { ok: true; latitude: number; longitude: number; locationName: string }
   | { ok: false; status: number; error: string }
 > {
-  const { locationParam, rawLat, rawLng, lang } = opts;
+  const { locationParam, rawLat, rawLng } = opts;
 
   if (Number.isFinite(rawLat) && Number.isFinite(rawLng)) {
-    const revKey = `rev:${rawLat.toFixed(3)},${rawLng.toFixed(3)}:${lang}`;
+    const revKey = `rev:${rawLat.toFixed(3)},${rawLng.toFixed(3)}`;
     const cached = nominatimCache.get(revKey);
     if (cached && cached.expiresAt > Date.now()) {
       return { ok: true, ...cached.value };
@@ -2724,7 +2814,7 @@ async function resolveCoordinatesWithNominatim(opts: {
       const revRes = await fetch(revUrl.toString(), {
         headers: {
           'User-Agent': OSM_USER_AGENT,
-          'Accept-Language': `${lang},en`,
+          'Accept-Language': 'en',
         },
       });
       if (revRes.status === 429) {
@@ -2756,7 +2846,7 @@ async function resolveCoordinatesWithNominatim(opts: {
   }
 
   const normalizedQuery = locationParam.replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
-  const fwdKey = `fwd:${normalizedQuery.toLowerCase()}:${lang}`;
+  const fwdKey = `fwd:${normalizedQuery.toLowerCase()}`;
   const cached = nominatimCache.get(fwdKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ok: true, ...cached.value };
@@ -2810,7 +2900,7 @@ async function resolveCoordinatesWithNominatim(opts: {
       const geoRes = await fetch(url.toString(), {
         headers: {
           'User-Agent': OSM_USER_AGENT,
-          'Accept-Language': `${lang},en`,
+          'Accept-Language': 'en',
         },
         signal: AbortSignal.timeout(8000),
       });
@@ -2921,10 +3011,16 @@ app.get('/api/maps/geocode', async (req, res) => {
       return res.status(geo.status).json({ error: geo.error });
     }
 
+    let localizedName = geo.locationName;
+    if (lang !== 'en' || hasWrongIndianScript(localizedName, lang)) {
+      const trMap = await translateBatchServerSafe(lang, [localizedName]);
+      localizedName = trMap[localizedName] || localizedName;
+    }
+
     res.json({
       latitude: geo.latitude,
       longitude: geo.longitude,
-      locationName: geo.locationName,
+      locationName: localizedName,
     });
   } catch (error) {
     console.error('Nominatim Geocode API error:', error);
@@ -3021,7 +3117,14 @@ async function fetchOpenWeatherReport(opts: {
     lang
   );
 
-  const localeTag = lang === 'hi' ? 'hi-IN' : lang === 'kn' ? 'kn-IN' : 'en-IN';
+  const localeTag = getLanguageMeta(lang).speechLocale;
+  const formatSafeDate = (dt: Date, opts: Intl.DateTimeFormatOptions) => {
+    try {
+      return dt.toLocaleDateString(localeTag, opts);
+    } catch {
+      return dt.toLocaleDateString('en-IN', opts);
+    }
+  };
   const list = Array.isArray(fcJson.list) ? fcJson.list : [];
 
   const hourly = list.slice(0, 8).map((item) => {
@@ -3088,7 +3191,7 @@ async function fetchOpenWeatherReport(opts: {
   const daily = Array.from(dayMap.values())
     .slice(0, 5)
     .map((d, idx) => ({
-      dateLabel: d.dt.toLocaleDateString(localeTag, {
+      dateLabel: formatSafeDate(d.dt, {
         day: 'numeric',
         month: 'short',
         timeZone: 'UTC',
@@ -3100,7 +3203,7 @@ async function fetchOpenWeatherReport(opts: {
             : lang === 'kn'
             ? 'ಇಂದು'
             : 'Today'
-          : d.dt.toLocaleDateString(localeTag, { weekday: 'short', timeZone: 'UTC' }),
+          : formatSafeDate(d.dt, { weekday: 'short', timeZone: 'UTC' }),
       conditionText: d.conditionText,
       iconUri: d.iconUri,
       maxTempC: d.maxTemps.length ? Math.max(...d.maxTemps) : null,
@@ -3139,18 +3242,25 @@ async function fetchOpenWeatherReport(opts: {
   };
 }
 
-function describeWmoWeatherCode(code?: number): string {
-  if (code === undefined || code === null) return 'Clear';
-  if (code === 0) return 'Clear sky';
-  if (code === 1) return 'Mainly clear';
-  if (code === 2) return 'Partly cloudy';
-  if (code === 3) return 'Overcast';
-  if (code === 45 || code === 48) return 'Foggy';
-  if (code >= 51 && code <= 55) return 'Drizzle';
-  if (code >= 61 && code <= 65) return 'Rain';
-  if (code >= 80 && code <= 82) return 'Rain showers';
-  if (code >= 95) return 'Thunderstorm';
-  return 'Fair';
+function describeWmoWeatherCode(code?: number, lang: SupportedLang = 'en'): string {
+  const table: Array<{ match: (c: number) => boolean; en: string; hi: string; kn: string }> = [
+    { match: (c) => c === 0, en: 'Clear sky', hi: 'साफ आसमान', kn: 'ಶುಭ್ರ ಆಕಾಶ' },
+    { match: (c) => c === 1, en: 'Mainly clear', hi: 'मुख्यतः साफ', kn: 'ಮುಖ್ಯವಾಗಿ ಶುಭ್ರ' },
+    { match: (c) => c === 2, en: 'Partly cloudy', hi: 'आंशिक रूप से बादल', kn: 'ಭಾಗಶಃ ಮೋಡ ಕವಿದ' },
+    { match: (c) => c === 3, en: 'Overcast', hi: 'घने बादल', kn: 'ದಟ್ಟ ಮೋಡ' },
+    { match: (c) => c === 45 || c === 48, en: 'Foggy', hi: 'कोहरा', kn: 'ಮಂಜು' },
+    { match: (c) => c >= 51 && c <= 55, en: 'Drizzle', hi: 'बूंदाबांदी', kn: 'ತುಂತುರು ಮಳೆ' },
+    { match: (c) => c >= 61 && c <= 65, en: 'Rain', hi: 'बारिश', kn: 'ಮಳೆ' },
+    { match: (c) => c >= 80 && c <= 82, en: 'Rain showers', hi: 'बारिश की बौछारें', kn: 'ಮಳೆಯ ಸುರಿಮಳೆ' },
+    { match: (c) => c >= 95, en: 'Thunderstorm', hi: 'आंधी-तूफान', kn: 'ಗುಡುಗು ಸಹಿತ ಮಳೆ' },
+  ];
+  const lookupLang: 'en' | 'hi' | 'kn' = lang === 'hi' || lang === 'kn' ? lang : 'en';
+  if (code === undefined || code === null) {
+    return lookupLang === 'hi' ? 'साफ' : lookupLang === 'kn' ? 'ಶುಭ್ರ' : 'Clear';
+  }
+  const hit = table.find((row) => row.match(code));
+  if (hit) return hit[lookupLang];
+  return lookupLang === 'hi' ? 'सामान्य मौसम' : lookupLang === 'kn' ? 'ಸಾಮಾನ್ಯ ಹವಾಮಾನ' : 'Fair';
 }
 
 async function fetchOpenMeteoReport(opts: {
@@ -3232,7 +3342,7 @@ async function fetchOpenMeteoReport(opts: {
   const rainProbability = data.hourly?.precipitation_probability?.[0] ?? (precipitationMm > 0 ? 60 : 0);
   const uvIndex = typeof data.daily?.uv_index_max?.[0] === 'number' ? data.daily.uv_index_max[0] : null;
   const thunderstormProbability = (c.weather_code ?? 0) >= 95 ? 75 : 0;
-  const conditionText = describeWmoWeatherCode(c.weather_code);
+  const conditionText = describeWmoWeatherCode(c.weather_code, lang);
   const isDaytime = c.is_day !== 0;
 
   const advisories = buildWeatherAdvisories(
@@ -3262,7 +3372,7 @@ async function fetchOpenMeteoReport(opts: {
     return {
       timeLabel: `${hr12} ${suffix}`,
       temperatureC: data.hourly?.temperature_2m?.[idx] ?? null,
-      conditionText: describeWmoWeatherCode(data.hourly?.weather_code?.[idx]),
+      conditionText: describeWmoWeatherCode(data.hourly?.weather_code?.[idx], lang),
       iconUri: null,
       rainProbability: data.hourly?.precipitation_probability?.[idx] ?? 0,
       windKmh:
@@ -3272,7 +3382,14 @@ async function fetchOpenMeteoReport(opts: {
     };
   });
 
-  const localeTag = lang === 'hi' ? 'hi-IN' : lang === 'kn' ? 'kn-IN' : 'en-IN';
+  const localeTag = getLanguageMeta(lang).speechLocale;
+  const formatSafeDate = (dt: Date, opts: Intl.DateTimeFormatOptions) => {
+    try {
+      return dt.toLocaleDateString(localeTag, opts);
+    } catch {
+      return dt.toLocaleDateString('en-IN', opts);
+    }
+  };
   const dTimes = data.daily?.time || [];
   const daily = dTimes.slice(0, 5).map((dStr, idx) => {
     const dt = new Date(`${dStr}T00:00:00Z`);
@@ -3283,8 +3400,8 @@ async function fetchOpenMeteoReport(opts: {
           : lang === 'kn'
           ? 'ಇಂದು'
           : 'Today'
-        : dt.toLocaleDateString(localeTag, { weekday: 'short', timeZone: 'UTC' });
-    const dateLabel = dt.toLocaleDateString(localeTag, {
+        : formatSafeDate(dt, { weekday: 'short', timeZone: 'UTC' });
+    const dateLabel = formatSafeDate(dt, {
       day: 'numeric',
       month: 'short',
       timeZone: 'UTC',
@@ -3293,7 +3410,7 @@ async function fetchOpenMeteoReport(opts: {
     return {
       dateLabel,
       dayName,
-      conditionText: describeWmoWeatherCode(data.daily?.weather_code?.[idx]),
+      conditionText: describeWmoWeatherCode(data.daily?.weather_code?.[idx], lang),
       iconUri: null,
       maxTempC: data.daily?.temperature_2m_max?.[idx] ?? null,
       minTempC: data.daily?.temperature_2m_min?.[idx] ?? null,
@@ -3363,6 +3480,11 @@ app.get('/api/weather', async (req, res) => {
       return res.status(geo.status).json({ error: geo.error });
     }
 
+    let finalReport:
+      | Awaited<ReturnType<typeof fetchOpenWeatherReport>>['report']
+      | Awaited<ReturnType<typeof fetchOpenMeteoReport>>['report']
+      | null = null;
+
     if (owmKey) {
       const owmResult = await fetchOpenWeatherReport({
         owmKey,
@@ -3372,20 +3494,65 @@ app.get('/api/weather', async (req, res) => {
         lang,
       });
       if (owmResult.ok) {
-        return res.json(owmResult.report);
+        finalReport = owmResult.report;
       }
     }
 
-    const meteoResult = await fetchOpenMeteoReport({
-      latitude: geo.latitude,
-      longitude: geo.longitude,
-      locationName: geo.locationName,
-      lang,
-    });
-    if (!meteoResult.ok) {
-      return res.status(meteoResult.status).json({ error: meteoResult.error });
+    if (!finalReport) {
+      const meteoResult = await fetchOpenMeteoReport({
+        latitude: geo.latitude,
+        longitude: geo.longitude,
+        locationName: geo.locationName,
+        lang,
+      });
+      if (!meteoResult.ok) {
+        return res.status(meteoResult.status).json({ error: meteoResult.error });
+      }
+      finalReport = meteoResult.report;
     }
-    return res.json(meteoResult.report);
+
+    if (lang !== 'en' && finalReport) {
+      const needsTr = (txt?: string | null) =>
+        Boolean(
+          txt &&
+            txt.trim() &&
+            (hasWrongIndianScript(txt, lang) || !hasTargetRegionalScript(txt, lang))
+        );
+      const rawCandidates = [
+        finalReport.locationName,
+        finalReport.current.conditionText,
+        ...finalReport.advisories.flatMap((a) => [a.activity, a.guidance]),
+        ...finalReport.hourly.map((h) => h.conditionText),
+        ...finalReport.daily.flatMap((d) => [d.conditionText, d.dayName, d.dateLabel]),
+      ].filter((s): s is string => needsTr(s));
+
+      if (rawCandidates.length > 0) {
+        const trMap = await translateBatchServerSafe(lang, rawCandidates);
+        if (trMap[finalReport.locationName]) {
+          finalReport.locationName = trMap[finalReport.locationName];
+        }
+        if (trMap[finalReport.current.conditionText]) {
+          finalReport.current.conditionText = trMap[finalReport.current.conditionText];
+        }
+        finalReport.advisories = finalReport.advisories.map((a) => ({
+          ...a,
+          activity: trMap[a.activity] || a.activity,
+          guidance: trMap[a.guidance] || a.guidance,
+        }));
+        finalReport.hourly = finalReport.hourly.map((h) => ({
+          ...h,
+          conditionText: trMap[h.conditionText] || h.conditionText,
+        }));
+        finalReport.daily = finalReport.daily.map((d) => ({
+          ...d,
+          conditionText: trMap[d.conditionText] || d.conditionText,
+          dayName: trMap[d.dayName] || d.dayName,
+          dateLabel: trMap[d.dateLabel] || d.dateLabel,
+        }));
+      }
+    }
+
+    return res.json(finalReport);
   } catch (error) {
     console.error('Weather API proxy error:', error);
     res.status(500).json({ error: 'Unable to fetch local weather forecast right now.' });
@@ -3508,7 +3675,7 @@ const SITE_PAGES_CATALOG = [
   },
   {
     title: 'AI Farmer Assistant & Voice Search',
-    description: 'Full-website AI assistant with voice search and multilingual support across English, Hindi, and Kannada.',
+    description: 'Full-website AI assistant with voice search and multilingual support across 23 Indian languages.',
     path: '/chatbot',
     category: 'AI Assistant',
     keywords: 'ai chatbot voice assistant help ask search',
@@ -3529,73 +3696,207 @@ const SITE_PAGES_CATALOG = [
   },
 ];
 
-// Batch Translation API (Gemini-backed with in-memory & disk cache)
-app.post('/api/translate', async (req, res) => {
-  try {
-    const { targetLanguage, texts } = req.body ?? {};
-    const lang = normalizeLang(targetLanguage);
+function isGeminiRetryableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const status = (err as { status?: number })?.status;
+  return (
+    status === 503 ||
+    status === 429 ||
+    msg.includes('503') ||
+    msg.includes('429') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('RESOURCE_EXHAUSTED')
+  );
+}
 
-    if (lang === 'en') {
-      const identity: Record<string, string> = {};
-      if (Array.isArray(texts)) {
-        for (const t of texts) {
-          if (typeof t === 'string') identity[t] = t;
-        }
-      }
-      return res.json({ translations: identity });
-    }
+let cachedGroqChatModels: { expiresAt: number; models: string[] } | null = null;
 
-    if (!Array.isArray(texts) || texts.length === 0) {
-      return res.json({ translations: {} });
-    }
-
-    const uniqueTexts = Array.from(
-      new Set(
-        texts
-          .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-          .slice(0, 60)
-      )
+async function getAvailableGroqChatModels(groqApiKey: string): Promise<string[]> {
+  if (cachedGroqChatModels && Date.now() < cachedGroqChatModels.expiresAt) {
+    return cachedGroqChatModels.models;
+  }
+  const res = await fetch('https://api.groq.com/openai/v1/models', {
+    headers: { Authorization: `Bearer ${groqApiKey}` },
+  });
+  if (!res.ok) return [];
+  const data = (await res.json()) as {
+    data?: Array<{ id?: string; active?: boolean }>;
+  };
+  const availableIds = (data.data || [])
+    .filter((m) => m.id && m.active !== false)
+    .map((m) => m.id as string)
+    .filter(
+      (id) =>
+        !/whisper|tts|guard|safeguard|orpheus|playai|distil|compound/i.test(id)
     );
 
-    const cacheMap = translationMemoryCache[lang];
-    const resolved: Record<string, string> = {};
-    const uncached: string[] = [];
+  const preferredOrder = [
+    'openai/gpt-oss-120b',
+    'llama-3.3-70b-versatile',
+    'meta-llama/llama-4-maverick-17b-128e-instruct',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+    'qwen/qwen3-32b',
+    'openai/gpt-oss-20b',
+    'llama-3.1-8b-instant',
+  ];
+  const ranked = [
+    ...preferredOrder.filter((id) => availableIds.includes(id)),
+    ...availableIds.filter((id) => !preferredOrder.includes(id)),
+  ];
+  cachedGroqChatModels = {
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    models: ranked,
+  };
+  return ranked;
+}
 
-    for (const item of uniqueTexts) {
-      const hit = cacheMap.get(item);
+function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
+async function callGroqJsonFallback(
+  systemInstruction: string,
+  userContent: string
+): Promise<string | null> {
+  const groqApiKey = process.env.GROQ_API_KEY?.trim();
+  if (!groqApiKey) return null;
+
+  const models = await getAvailableGroqChatModels(groqApiKey);
+  if (models.length === 0) {
+    throw new Error('No active Groq chat models available for fallback.');
+  }
+
+  let lastErr: Error | null = null;
+  for (const model of models.slice(0, 4)) {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${groqApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userContent },
+        ],
+      }),
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = data.choices?.[0]?.message?.content;
+      if (content?.trim()) return stripJsonCodeFence(content);
+      continue;
+    }
+
+    const errText = await res.text().catch(() => '');
+    lastErr = new Error(`Groq fallback (${model}) HTTP ${res.status}: ${errText || res.statusText}`);
+    // Try next discovered model on model-level errors, payload limits, or rate limits
+    if (
+      res.status === 400 ||
+      res.status === 404 ||
+      res.status === 413 ||
+      res.status === 429 ||
+      res.status >= 500
+    ) {
+      continue;
+    }
+    throw lastErr;
+  }
+
+  throw lastErr || new Error('All Groq fallback models failed.');
+}
+
+async function translateUncachedStrings(
+  lang: SupportedLang,
+  texts: string[]
+): Promise<Record<string, string>> {
+  const uniqueTexts = Array.from(
+    new Set(
+      texts.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+    )
+  ).slice(0, 600);
+
+  const cacheMap = translationMemoryCache[lang];
+  const resolved: Record<string, string> = {};
+  const uncached: string[] = [];
+
+  for (const item of uniqueTexts) {
+    // Pure ASCII strings are already English (identity when targeting 'en')
+    if (lang === 'en' && !NON_ENGLISH_SCRIPT_RE.test(item)) {
+      resolved[item] = item;
+      continue;
+    }
+    const hit = cacheMap.get(item);
+    if (hit !== undefined && !hasWrongIndianScript(hit, lang)) {
+      resolved[item] = hit;
+    } else {
       if (hit !== undefined) {
-        resolved[item] = hit;
-      } else {
-        uncached.push(item);
+        cacheMap.delete(item);
       }
+      uncached.push(item);
     }
+  }
 
-    if (uncached.length === 0) {
-      return res.json({ translations: resolved });
+  if (uncached.length === 0) {
+    return resolved;
+  }
+
+  if (uncached.length > 55) {
+    const chunks: string[][] = [];
+    for (let i = 0; i < uncached.length; i += 55) {
+      chunks.push(uncached.slice(i, i + 55));
     }
+    const CONCURRENCY = Math.min(4, chunks.length);
+    let nextIdx = 0;
+    await Promise.all(
+      Array.from({ length: CONCURRENCY }, async () => {
+        while (nextIdx < chunks.length) {
+          const chunkIdx = nextIdx++;
+          const part = await translateUncachedStrings(lang, chunks[chunkIdx]);
+          Object.assign(resolved, part);
+        }
+      })
+    );
+    return resolved;
+  }
 
-    const ai = getGeminiClient();
-    if (!ai) {
-      return res.status(503).json({
-        error: 'Translation service is unavailable because GEMINI_API_KEY is not configured.',
-        translations: resolved,
-      });
-    }
+  const ai = getGeminiClient();
+  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+  if (!ai && !hasGroq) {
+    throw Object.assign(
+      new Error('Translation service is unavailable because GEMINI_API_KEY is not configured.'),
+      { status: 503, resolved }
+    );
+  }
 
-    const targetLangName =
-      lang === 'hi' ? 'Hindi (Devanagari script)' : 'Kannada (Kannada script)';
-
-    const callModel = (modelName: string) =>
-      ai.models.generateContent({
-        model: modelName,
-        contents: JSON.stringify(uncached),
-        config: {
-          systemInstruction: `You are an expert agricultural & government-scheme translator. Translate each string in the input JSON array from English into natural, clear, accurate ${targetLangName} suitable for Indian farmers.
+  const targetLangName = getLanguageMeta(lang).aiLanguagePrompt;
+  const buildSystemPrompt = (extraNote = '') => `You are an expert agricultural & government-scheme translator. Translate each string in the input JSON array into natural, clear, accurate ${targetLangName} suitable for Indian farmers.
 Rules:
-1. Return a JSON object with a "translations" array of the EXACT same length and in the EXACT same order as the input array.
-2. Preserve numbers, measurements, currency symbols (₹), percentages, dates, and URLs accurately.
-3. For widely recognized scheme/technical acronyms like PM-KISAN, PMFBY, KCC, NPK, pH, drip/GPS/AI, keep or pair them naturally in ${targetLangName} so farmers recognize them easily.
-4. Do not omit or merge any array element.`,
+1. Return ONLY a valid JSON object: {"translations": [...]} where "translations" is an array of strings of the EXACT same length and in the EXACT same order as the input array.
+2. NEVER mix or leave characters from any other regional Indian language script (e.g., never emit Kannada script inside Hindi, never emit Perso-Arabic script inside Devanagari Kashmiri, never emit Bengali script inside Devanagari Santali or Bodo, and never emit Gurmukhi inside Devanagari Dogri). Every regional character MUST strictly use ${targetLangName}.
+3. Preserve numbers, measurements, currency symbols (₹), percentages, dates, template placeholders like {{name}}, and URLs accurately.
+4. For widely recognized scheme/technical acronyms like PM-KISAN, PMFBY, KCC, NPK, pH, drip/GPS/AI, keep or pair them naturally in ${targetLangName} so farmers recognize them easily.
+5. Do not omit or merge any array element.${extraNote ? `\n${extraNote}` : ''}`;
+
+  const invokeTranslationBatch = async (
+    itemsToTranslate: string[],
+    extraNote = ''
+  ): Promise<unknown[]> => {
+    const sysPrompt = buildSystemPrompt(extraNote);
+    const callModel = (modelName: string) =>
+      ai!.models.generateContent({
+        model: modelName,
+        contents: JSON.stringify(itemsToTranslate),
+        config: {
+          systemInstruction: sysPrompt,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -3611,31 +3912,167 @@ Rules:
         },
       });
 
-    let response;
-    try {
-      response = await callModel('gemini-4-hydrogen');
-    } catch (firstErr) {
-      const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-      const status = (firstErr as { status?: number })?.status;
-      if (status === 503 || msg.includes('503') || msg.includes('UNAVAILABLE')) {
-        response = await callModel('gemini-3.1-flash-lite');
-      } else {
-        throw firstErr;
+    let raw = '';
+    if (ai) {
+      try {
+        const response = await callModel('gemini-4-hydrogen');
+        raw = (response.text || '').trim();
+      } catch (firstErr) {
+        if (isGeminiRetryableError(firstErr)) {
+          try {
+            const fallbackRes = await callModel('gemini-3.1-flash-lite');
+            raw = (fallbackRes.text || '').trim();
+          } catch (secondErr) {
+            if (isGeminiRetryableError(secondErr)) {
+              if (hasGroq) {
+                try {
+                  raw =
+                    (await callGroqJsonFallback(
+                      sysPrompt,
+                      JSON.stringify(itemsToTranslate)
+                    )) || '';
+                } catch (groqErr) {
+                  console.warn('Groq translate fallback failed, retrying Gemini Flash Lite:', groqErr);
+                  await new Promise((r) => setTimeout(r, 1500));
+                  const retryRes = await callModel('gemini-3.1-flash-lite');
+                  raw = (retryRes.text || '').trim();
+                }
+              } else {
+                await new Promise((r) => setTimeout(r, 1500));
+                const retryRes = await callModel('gemini-3.1-flash-lite');
+                raw = (retryRes.text || '').trim();
+              }
+            } else {
+              throw secondErr;
+            }
+          }
+        } else {
+          throw firstErr;
+        }
       }
+    } else {
+      raw =
+        (await callGroqJsonFallback(
+          sysPrompt,
+          JSON.stringify(itemsToTranslate)
+        )) || '';
     }
 
-    const raw = (response.text || '').trim();
-    const parsed = JSON.parse(raw) as { translations?: unknown[] };
-    const arr = Array.isArray(parsed.translations) ? parsed.translations : [];
+    const parsed = JSON.parse(stripJsonCodeFence(raw)) as { translations?: unknown[] };
+    return Array.isArray(parsed.translations) ? parsed.translations : [];
+  };
 
-    uncached.forEach((src, idx) => {
-      const tr = typeof arr[idx] === 'string' && arr[idx].trim() ? arr[idx].trim() : src;
+  const isAcceptableTranslation = (src: string, tr: string): boolean => {
+    if (!tr || hasWrongIndianScript(tr, lang)) return false;
+    // Do not accept an untranslated copy if source has words not already in target script
+    if (
+      lang !== 'en' &&
+      tr === src &&
+      /[A-Za-z]{3,}/.test(src) &&
+      !/^(PM-?KISAN|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|NPK|DAP|SSP|MOP|FYM|PH|UV|GPS|AI|LED|FAQ|ID|OTP|SMS)$/i.test(
+        src.trim()
+      )
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  const firstArr = await invokeTranslationBatch(uncached);
+  const repairItems: string[] = [];
+
+  uncached.forEach((src, idx) => {
+    const tr = typeof firstArr[idx] === 'string' ? firstArr[idx].trim() : '';
+    if (isAcceptableTranslation(src, tr)) {
       cacheMap.set(src, tr);
       resolved[src] = tr;
-    });
-    scheduleTranslationCacheFlush();
+    } else {
+      repairItems.push(src);
+    }
+  });
 
-    res.json({ translations: resolved });
+  // Targeted repair pass for any items that came back untranslated or with wrong regional script
+  if (repairItems.length > 0) {
+    try {
+      const repairArr = await invokeTranslationBatch(
+        repairItems,
+        `IMPORTANT REPAIR PASS: Previous output failed script purity for ${targetLangName}. Convert every single word strictly into ${targetLangName} with ZERO characters from Kannada, Bengali, Gurmukhi, or any other unrelated script.`
+      );
+      repairItems.forEach((src, idx) => {
+        const tr = typeof repairArr[idx] === 'string' ? repairArr[idx].trim() : '';
+        if (tr && !hasWrongIndianScript(tr, lang)) {
+          cacheMap.set(src, tr);
+          resolved[src] = tr;
+        } else {
+          resolved[src] = src;
+        }
+      });
+    } catch {
+      for (const src of repairItems) {
+        resolved[src] = src;
+      }
+    }
+  }
+
+  scheduleTranslationCacheFlush();
+  return resolved;
+}
+
+async function translateBatchServerSafe(
+  lang: SupportedLang,
+  texts: string[]
+): Promise<Record<string, string>> {
+  if (texts.length === 0) return {};
+  try {
+    const unique = Array.from(new Set(texts.filter((s) => typeof s === 'string' && s.trim())));
+    if (unique.length === 0) return {};
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += 55) {
+      chunks.push(unique.slice(i, i + 55));
+    }
+    const out: Record<string, string> = {};
+    const CONCURRENCY = Math.min(4, chunks.length);
+    let nextIdx = 0;
+    await Promise.all(
+      Array.from({ length: CONCURRENCY }, async () => {
+        while (nextIdx < chunks.length) {
+          const chunkIdx = nextIdx++;
+          const resMap = await translateUncachedStrings(lang, chunks[chunkIdx]);
+          Object.assign(out, resMap);
+        }
+      })
+    );
+    return out;
+  } catch (err) {
+    console.warn(`Non-fatal server localization fallback (${lang}):`, err);
+    return {};
+  }
+}
+
+// Fast cached dynamic translation snapshot per language (instant client hydration on language switch)
+app.get('/api/translations/bundle', (req, res) => {
+  const lang = normalizeLang(req.query.lang);
+  if (lang === 'en') {
+    return res.json({ lang: 'en', translations: {} });
+  }
+  const cacheMap = translationMemoryCache[lang];
+  const translations = Object.fromEntries(cacheMap.entries());
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json({ lang, translations });
+});
+
+// Batch Translation API (Gemini-backed with model/Groq fallback and in-memory/disk cache)
+app.post('/api/translate', async (req, res) => {
+  try {
+    const { targetLanguage, texts } = req.body ?? {};
+    const lang = normalizeLang(targetLanguage);
+
+    if (!Array.isArray(texts) || texts.length === 0) {
+      return res.json({ translations: {} });
+    }
+
+    const translations = await translateUncachedStrings(lang, texts);
+    res.json({ translations });
   } catch (error) {
     console.error('Batch translation error:', error);
     const errMsg = error instanceof Error ? error.message : String(error);
@@ -3643,8 +4080,10 @@ Rules:
       typeof (error as { status?: number })?.status === 'number'
         ? (error as { status: number }).status
         : 500;
+    const resolved = (error as { resolved?: Record<string, string> })?.resolved;
     res.status(status >= 400 && status < 600 ? status : 500).json({
       error: `Unable to translate content: ${errMsg}`,
+      ...(resolved ? { translations: resolved } : {}),
     });
   }
 });
@@ -3721,53 +4160,182 @@ app.get('/api/search', async (req, res) => {
   }
 });
 
-// Voice Audio Transcription (Gemini 3.5 Transcribe fallback when Web Speech API is unavailable)
+function normalizeGroqAudioMeta(rawMime: unknown): { mimeType: string; ext: string } {
+  const base = typeof rawMime === 'string' ? rawMime.split(';')[0].trim().toLowerCase() : '';
+  switch (base) {
+    case 'audio/ogg':
+    case 'application/ogg':
+      return { mimeType: 'audio/ogg', ext: 'ogg' };
+    case 'audio/mp4':
+    case 'audio/m4a':
+    case 'audio/x-m4a':
+    case 'audio/aac':
+      return { mimeType: 'audio/mp4', ext: 'm4a' };
+    case 'audio/wav':
+    case 'audio/x-wav':
+    case 'audio/wave':
+      return { mimeType: 'audio/wav', ext: 'wav' };
+    case 'audio/mpeg':
+    case 'audio/mp3':
+      return { mimeType: 'audio/mpeg', ext: 'mp3' };
+    case 'audio/flac':
+      return { mimeType: 'audio/flac', ext: 'flac' };
+    case 'audio/webm':
+    default:
+      return { mimeType: 'audio/webm', ext: 'webm' };
+  }
+}
+
+function isSilentPcmWav(buffer: Buffer): boolean {
+  if (buffer.length <= 44) return false;
+  if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
+    return false;
+  }
+  const audioFormat = buffer.readUInt16LE(20);
+  const bitsPerSample = buffer.readUInt16LE(34);
+  if (audioFormat !== 1 || bitsPerSample !== 16) return false;
+
+  // Locate 'data' chunk
+  let offset = 12;
+  let dataStart = -1;
+  let dataSize = 0;
+  while (offset + 8 <= buffer.length) {
+    const chunkId = buffer.toString('ascii', offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    if (chunkId === 'data') {
+      dataStart = offset + 8;
+      dataSize = Math.min(chunkSize, buffer.length - dataStart);
+      break;
+    }
+    offset += 8 + chunkSize;
+  }
+  if (dataStart < 0 || dataSize < 2) return false;
+
+  let peak = 0;
+  for (let i = dataStart; i + 1 < dataStart + dataSize; i += 2) {
+    const sample = Math.abs(buffer.readInt16LE(i));
+    if (sample > peak) peak = sample;
+  }
+  return peak < 64;
+}
+
+const WHISPER_SILENCE_HALLUCINATION_RE =
+  /^(?:thank\s*you(?:\s+(?:very\s+much|for\s+watching))?|thanks(?:\s+for\s+watching)?|you|bye(?:\s*bye)?|subtitles?\s+by\b.*|amara\.org|mbc\s+뉴스.*)[.!?,।\s]*$/i;
+
+// Voice Audio Transcription via Groq Speech-to-Text (whisper-large-v3)
 app.post('/api/chatbot/transcribe', optionalAuth, async (req: AuthRequest, res) => {
   try {
-    const { audioBase64, mimeType = 'audio/webm', language = 'en' } = req.body ?? {};
+    const { audioBase64, mimeType = 'audio/webm', language } = req.body ?? {};
     if (!audioBase64 || typeof audioBase64 !== 'string') {
       return res.status(400).json({ error: 'Recorded audio payload is required.' });
     }
+    const lang = normalizeLang(language);
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    const groqApiKey = process.env.GROQ_API_KEY?.trim();
+    if (!groqApiKey) {
       return res.status(503).json({
-        error: 'Voice transcription is unavailable because GEMINI_API_KEY is not configured.',
+        error: 'Voice transcription is unavailable because GROQ_API_KEY is not configured.',
       });
     }
 
-    const langHint =
-      language === 'hi'
-        ? 'Hindi (or English)'
-        : language === 'kn'
-        ? 'Kannada (or English)'
-        : 'English (or Indian agricultural terms)';
+    const cleanBase64 = audioBase64.includes(',')
+      ? audioBase64.slice(audioBase64.indexOf(',') + 1)
+      : audioBase64;
+    const audioBuffer = Buffer.from(cleanBase64.trim(), 'base64');
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: String(mimeType),
-              data: audioBase64,
-            },
-          },
-          {
-            text: `Transcribe this farmer voice query cleanly into plain text without commentary or quotes. Primary expected language: ${langHint}.`,
-          },
-        ],
+    if (audioBuffer.length < 100) {
+      return res.status(400).json({ error: 'Recorded audio is empty or too short.' });
+    }
+    if (audioBuffer.length > 20 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Recorded audio exceeds the 20MB size limit.' });
+    }
+
+    const audioMeta = normalizeGroqAudioMeta(mimeType);
+    if (audioMeta.ext === 'wav' && isSilentPcmWav(audioBuffer)) {
+      return res.json({ transcript: '', detectedLanguage: null });
+    }
+
+    const langMeta = getLanguageMeta(lang);
+    const formData = new FormData();
+    const audioBlob = new Blob([audioBuffer], { type: audioMeta.mimeType });
+    formData.append('file', audioBlob, `voice-input.${audioMeta.ext}`);
+    formData.append('model', 'whisper-large-v3');
+    if (langMeta.whisperCode) {
+      formData.append('language', langMeta.whisperCode);
+    }
+    formData.append(
+      'prompt',
+      `KRISHI SANGRAH Indian agricultural platform voice query in ${langMeta.englishName} (${langMeta.nativeName}): PM-KISAN, PMFBY, KCC, PM-KUSUM.`
+    );
+    formData.append('response_format', 'verbose_json');
+    formData.append('temperature', '0');
+
+    const groqResponse = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${groqApiKey}`,
       },
+      body: formData,
     });
 
-    const transcript = (response.text || '').trim();
-    res.json({ transcript });
+    const rawText = await groqResponse.text();
+    let parsed: {
+      text?: string;
+      language?: string;
+      segments?: Array<{
+        text?: string;
+        no_speech_prob?: number;
+        avg_logprob?: number;
+      }>;
+      error?: { message?: string };
+    } = {};
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = {};
+    }
+
+    if (!groqResponse.ok) {
+      const upstreamMessage = parsed.error?.message || `Groq API returned status ${groqResponse.status}`;
+      console.error('Groq Speech-to-Text error:', groqResponse.status, upstreamMessage);
+      return res.status(groqResponse.status >= 400 && groqResponse.status < 500 ? groqResponse.status : 502).json({
+        error: 'Unable to transcribe audio right now. Please try again.',
+      });
+    }
+
+    let transcript = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+    if (Array.isArray(parsed.segments) && parsed.segments.length > 0) {
+      const speechSegments = parsed.segments.filter((seg) => {
+        const noSpeech = typeof seg.no_speech_prob === 'number' ? seg.no_speech_prob : 0;
+        const avgLogProb = typeof seg.avg_logprob === 'number' ? seg.avg_logprob : 0;
+        return noSpeech < 0.72 && !(noSpeech >= 0.35 && avgLogProb <= -0.95);
+      });
+      transcript = speechSegments
+        .map((seg) => (typeof seg.text === 'string' ? seg.text.trim() : ''))
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
+      if (transcript && WHISPER_SILENCE_HALLUCINATION_RE.test(transcript)) {
+        const hasConfidentSpeech = speechSegments.some((seg) => {
+          const noSpeech = typeof seg.no_speech_prob === 'number' ? seg.no_speech_prob : 0;
+          const avgLogProb = typeof seg.avg_logprob === 'number' ? seg.avg_logprob : 0;
+          return noSpeech < 0.25 && avgLogProb > -0.7;
+        });
+        if (!hasConfidentSpeech) {
+          transcript = '';
+        }
+      }
+    }
+
+    res.json({
+      transcript,
+      detectedLanguage: typeof parsed.language === 'string' ? parsed.language : null,
+    });
   } catch (error) {
     console.error('Audio transcription error:', error);
-    const errMsg = error instanceof Error ? error.message : String(error);
-    const status = typeof (error as { status?: number })?.status === 'number' ? (error as { status: number }).status : 500;
-    res.status(status >= 400 && status < 600 ? status : 500).json({
-      error: `Unable to transcribe audio: ${errMsg}`,
+    res.status(500).json({
+      error: 'Unable to transcribe audio right now. Please try again.',
     });
   }
 });
@@ -3817,7 +4385,8 @@ app.post('/api/chatbot/message', optionalAuth, async (req: AuthRequest, res) => 
     }
 
     const ai = getGeminiClient();
-    if (!ai) {
+    const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+    if (!ai && !hasGroq) {
       return res.status(503).json({
         error:
           'AI Assistant service is temporarily unavailable because GEMINI_API_KEY is not configured in the server environment.',
@@ -3885,47 +4454,67 @@ app.post('/api/chatbot/message', optionalAuth, async (req: AuthRequest, res) => 
     const userProfile = profileRows[0] ?? null;
 
     const websiteFeaturesContext = SITE_PAGES_CATALOG.map(
-      (p) => `- ${p.title} [Route: ${p.path}] (${p.category}): ${p.description}`
+      (p) => `- ${p.title} [Route: ${p.path}]: ${p.description}`
     ).join('\n');
 
-    const schemeContext = allSchemes
-      .map((s) => {
-        const rules = s.eligibilityRules;
-        const ruleSummary = [
-          rules.states?.length ? `States: ${rules.states.join(', ')}` : '',
-          rules.farmerCategories?.length ? `Categories: ${rules.farmerCategories.join(', ')}` : '',
-          rules.minLandAcres !== undefined ? `MinAcres: ${rules.minLandAcres}` : '',
-          rules.maxLandAcres !== undefined ? `MaxAcres: ${rules.maxLandAcres}` : '',
-          rules.notes?.length ? `Notes: ${rules.notes.join(' | ')}` : '',
-        ]
-          .filter(Boolean)
-          .join('; ');
-        return `- [Scheme Route: /schemes/${s.slug}] ${s.name} (Short: ${s.shortName}, Level: ${s.governmentLevel}, State: ${s.stateName}, Category: ${s.category}, Target Groups: ${s.targetCategories.join(', ')}, Verified: ${s.lastVerifiedDate})
-  Overview: ${s.overview}
-  Objectives: ${s.objectives.join('; ')}
-  Benefits: ${s.benefits}
-  Eligibility: ${s.eligibilitySummary} (${ruleSummary})
-  Documents: ${s.requiredDocuments.join(', ')}
-  Application Steps: ${s.applicationProcedure.join(' -> ')}
-  Official Portal: ${s.officialUrl}`;
-      })
-      .join('\n');
-
-    const agriCatalogIndex = allAgri
-      .map((a) => `- [${a.section.toUpperCase()}] ${a.title} (${a.subtitle})`)
-      .join('\n');
-
+    const lang = normalizeLang(language);
+    const langMeta = getLanguageMeta(lang);
+    const cacheMap = lang !== 'en' ? translationMemoryCache[lang] : null;
     const queryLower = `${message.trim()} ${recentMsgs.map((m) => m.content).join(' ')}`.toLowerCase();
     const queryWords = queryLower
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 3);
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 2);
+
+    const scoredSchemes = allSchemes
+      .map((s) => {
+        const trName = cacheMap?.get(s.name) || '';
+        const trBenefits = cacheMap?.get(s.benefits) || '';
+        const hay = `${s.slug} ${s.name} ${trName} ${s.shortName} ${s.stateName} ${s.category} ${s.overview} ${s.benefits} ${trBenefits} ${s.eligibilitySummary}`.toLowerCase();
+        let score = s.isPopular ? 1 : 0;
+        for (const w of queryWords) {
+          if (s.shortName.toLowerCase().includes(w) || s.name.toLowerCase().includes(w) || trName.toLowerCase().includes(w)) {
+            score += 5;
+          } else if (s.stateName.toLowerCase().includes(w) || hay.includes(w)) {
+            score += 2;
+          }
+        }
+        return { scheme: s, score };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const detailedSchemes = scoredSchemes.slice(0, 8).map(({ scheme: s }) => {
+      const rules = s.eligibilityRules;
+      const ruleSummary = [
+        rules.states?.length ? `States: ${rules.states.join(', ')}` : '',
+        rules.farmerCategories?.length ? `Categories: ${rules.farmerCategories.join(', ')}` : '',
+        rules.minLandAcres !== undefined ? `MinAcres: ${rules.minLandAcres}` : '',
+        rules.maxLandAcres !== undefined ? `MaxAcres: ${rules.maxLandAcres}` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+      return `- [Route: /schemes/${s.slug}] ${s.name} (${s.shortName}, ${s.governmentLevel}, ${s.stateName}, ${s.category})
+  Benefits: ${s.benefits} | Eligibility: ${s.eligibilitySummary} (${ruleSummary})
+  Docs: ${s.requiredDocuments.join(', ')} | Portal: ${s.officialUrl}`;
+    });
+
+    const compactOtherSchemes = scoredSchemes
+      .slice(8)
+      .map(
+        ({ scheme: s }) =>
+          `- [/schemes/${s.slug}] ${s.shortName} (${s.stateName}, ${s.category}): ${s.benefits}`
+      );
+
+    const schemeContext = `${detailedSchemes.join('\n')}\nOTHER VERIFIED SCHEMES:\n${compactOtherSchemes.join('\n')}`;
 
     const scoredAgri = allAgri
       .map((a) => {
-        const hay = `${a.section} ${a.title} ${a.subtitle} ${a.summary} ${Object.values(a.details || {}).join(' ')} ${(a.highlights || []).join(' ')}`.toLowerCase();
+        const trTitle = cacheMap?.get(a.title) || '';
+        const trSubtitle = cacheMap?.get(a.subtitle) || '';
+        const trSummary = cacheMap?.get(a.summary) || '';
+        const hay = `${a.section} ${a.title} ${trTitle} ${a.subtitle} ${trSubtitle} ${a.summary} ${trSummary} ${Object.values(a.details || {}).join(' ')} ${(a.highlights || []).join(' ')}`.toLowerCase();
         let score = 0;
         for (const w of queryWords) {
-          if (a.title.toLowerCase().includes(w)) score += 4;
+          if (a.title.toLowerCase().includes(w) || trTitle.toLowerCase().includes(w)) score += 4;
           else if (a.section.toLowerCase().includes(w)) score += 3;
           else if (hay.includes(w)) score += 1;
         }
@@ -3933,46 +4522,57 @@ app.post('/api/chatbot/message', optionalAuth, async (req: AuthRequest, res) => 
       })
       .sort((a, b) => b.score - a.score);
 
-    const topMatched = scoredAgri.slice(0, 20).map((s) => s.item);
+    const topMatched = scoredAgri.slice(0, 12).map((s) => s.item);
 
-    const agriContext = `COMPLETE 92-ITEM AGRICULTURE CATALOG (Sections: crop, soil, animal, organic, inorganic, technology):
-${agriCatalogIndex}
-
-DETAILED RECORDS FOR MOST RELEVANT ITEMS:
+    const agriContext = `SECTIONS (${allAgri.length} total guides): /agriculture/crop, /agriculture/soil, /agriculture/animal, /agriculture/organic, /agriculture/inorganic, /agriculture/technology
+MOST RELEVANT AGRICULTURE GUIDES:
 ${topMatched
   .map((a) => {
     const detailPairs = Object.entries(a.details || {})
+      .slice(0, 4)
       .map(([k, v]) => `${k}: ${v}`)
       .join(' | ');
-    return `- [${a.section.toUpperCase()} | Route: /agriculture/${a.section}] ${a.title} (${a.subtitle})
-  Summary: ${a.summary}
-  Details: ${detailPairs}
-  Highlights: ${(a.highlights || []).join('; ')}`;
+    return `- [${a.section.toUpperCase()} | /agriculture/${a.section}] ${a.title}: ${a.summary} (${detailPairs})`;
   })
   .join('\n')}`;
 
     const profileContext = userProfile
       ? `SIGNED-IN FARMER PROFILE:
-Name: ${userProfile.fullName}, State: ${userProfile.state || 'Not set'}, District: ${userProfile.district || 'Not set'}, Village: ${userProfile.village || 'Not set'}, Category: ${userProfile.farmerCategory || 'Not set'}, Landholding Acres: ${userProfile.landHoldingAcres || 'Not set'}, Main Crop: ${userProfile.mainCrop || 'Not set'}, Irrigation: ${userProfile.irrigationAvailability || 'Not set'}, Farming Type: ${userProfile.farmingType || 'Not set'}`
-      : 'USER STATUS: Guest visitor (not signed in; can still browse all schemes, agriculture modules, eligibility checker, and voice search).';
+Name: ${userProfile.fullName}, State: ${userProfile.state || 'Not set'}, District: ${userProfile.district || 'Not set'}, Category: ${userProfile.farmerCategory || 'Not set'}, Landholding Acres: ${userProfile.landHoldingAcres || 'Not set'}, Main Crop: ${userProfile.mainCrop || 'Not set'}, Irrigation: ${userProfile.irrigationAvailability || 'Not set'}`
+      : 'USER STATUS: Guest visitor.';
 
-    const langLabel =
-      language === 'hi' ? 'Hindi' : language === 'kn' ? 'Kannada' : 'English';
+    const langLabel = langMeta.aiLanguagePrompt;
 
-    const historyText = recentMsgs
-      .reverse()
-      .map((m) => `${m.role === 'user' ? 'Farmer' : 'Assistant'}: ${m.content}`)
+    const orderedRecent = [...recentMsgs].reverse();
+    const foreignHistoryMsgs = orderedRecent
+      .map((m) => m.content)
+      .filter((txt) => hasWrongIndianScript(txt, lang));
+    const historyTrMap =
+      foreignHistoryMsgs.length > 0
+        ? await translateBatchServerSafe(lang, foreignHistoryMsgs)
+        : {};
+
+    const historyText = orderedRecent
+      .map((m) => {
+        const cleanContent = historyTrMap[m.content] || m.content;
+        return `${m.role === 'user' ? 'Farmer' : 'Assistant'}: ${cleanContent}`;
+      })
       .join('\n');
 
     const systemInstruction = `You are the official AI & Voice Assistant for the "KRISHI SANGRAH" educational agricultural platform.
-You know EVERYTHING about the KRISHI SANGRAH website: every page, tool (Eligibility Checker, Real-Time Weather & Daily Activity Planner in Dashboard, Scheme Directory, AI Assistant, Multilingual switcher EN/HI/KN), all government schemes, and all 92 agricultural guides across Crops, Soil Information, Farm Animals, Organic Farming, Inorganic Farming, and Modern & Foreign Technologies.
+You know EVERYTHING about the KRISHI SANGRAH website: every page, tool (Eligibility Checker, Real-Time Weather & Daily Activity Planner in Dashboard, Scheme Directory, AI Assistant, Multilingual switcher across 23 Indian languages), all government schemes, and all ${allAgri.length} agricultural guides across Crops, Soil Information, Farm Animals, Organic Farming, Inorganic Farming, and Modern & Foreign Technologies.
 
-Respond in ${langLabel} using warm, concise, clear farmer-friendly language.
+CRITICAL LANGUAGE RULE:
+The currently selected website language is ${langLabel}.
+You MUST write 100% of your "reply" AND 100% of every "links[].label" strictly in ${langLabel}, using warm, concise, clear farmer-friendly language.
+NEVER respond in a different or unrelated language, and NEVER mix multiple Indian languages or scripts together (for example, NEVER put Kannada words inside Hindi, or Hindi words inside Kannada), even if previous conversation turns or the farmer's message contain words from another language.
+Only widely recognized official scheme acronyms (such as PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY) may appear naturally alongside ${langLabel}, and link "path" values must stay exact ASCII routes.
+
 STRICT GROUNDING RULES:
 1. Rely ONLY on the KRISHI SANGRAH KNOWLEDGE BASE below for government scheme benefits, eligibility, documents, official portal links, platform features, and crop/soil/animal/tech specifications.
 2. NEVER invent scheme amounts, deadlines, subsidy percentages, or portal URLs not present in the knowledge base.
-3. If asked about something NOT covered by the KRISHI SANGRAH knowledge base, state clearly that it is not in KRISHI SANGRAH's verified records and direct the farmer to official portals (myscheme.gov.in, pmkisan.gov.in, pmfby.gov.in, agricoop.gov.in) or their nearest Krishi Vigyan Kendra / CSC.
-4. When relevant, mention which KRISHI SANGRAH section or tool to visit and include 1 to 4 exact matching internal routes in the "links" array (using ONLY routes from the knowledge base such as "/", "/schemes", "/schemes/<slug>", "/eligibility", "/dashboard", "/agriculture/crop", "/agriculture/soil", "/agriculture/animal", "/agriculture/organic", "/agriculture/inorganic", "/agriculture/technology", "/agriculture/technology?focus=foreign", "/about", "/contact").
+3. If asked about something NOT covered by the KRISHI SANGRAH knowledge base, state clearly in ${langLabel} that it is not in verified records and direct the farmer to official portals (myscheme.gov.in, pmkisan.gov.in, pmfby.gov.in, agricoop.gov.in) or their nearest Krishi Vigyan Kendra / CSC.
+4. When relevant, mention which KRISHI SANGRAH section or tool to visit (in ${langLabel}) and include 1 to 4 exact matching internal routes in the "links" array (using ONLY routes from the knowledge base such as "/", "/schemes", "/schemes/<slug>", "/eligibility", "/dashboard", "/agriculture/crop", "/agriculture/soil", "/agriculture/animal", "/agriculture/organic", "/agriculture/inorganic", "/agriculture/technology", "/agriculture/technology?focus=foreign", "/agri-map", "/about", "/contact").
 5. Always remind farmers when discussing eligibility that final eligibility is determined by the concerned government department.
 
 ${profileContext}
@@ -4014,7 +4614,7 @@ ${agriContext}`;
     };
 
     const callModel = async (modelName: string, useLowThinking: boolean) =>
-      ai.models.generateContent({
+      ai!.models.generateContent({
         model: modelName,
         contents: promptContent,
         config: {
@@ -4025,17 +4625,51 @@ ${agriContext}`;
         },
       });
 
-    let response;
-    try {
-      response = await callModel('gemini-4-hydrogen', true);
-    } catch (firstErr) {
-      const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-      const status = (firstErr as { status?: number })?.status;
-      if (status === 503 || msg.includes('503') || msg.includes('UNAVAILABLE')) {
-        response = await callModel('gemini-3.1-flash-lite', false);
-      } else {
-        throw firstErr;
+    const groqSystem = `${systemInstruction}
+
+OUTPUT FORMAT (STRICT JSON):
+Return ONLY a valid JSON object with exact keys:
+{
+  "reply": "<Helpful, accurate farmer-friendly answer written 100% in ${langLabel}>",
+  "links": [{"label": "<Link text in ${langLabel}>", "path": "<Exact ASCII route from knowledge base>", "category": "<Category>"}]
+}`;
+
+    let rawText = '';
+    if (ai) {
+      try {
+        const response = await callModel('gemini-4-hydrogen', true);
+        rawText = response.text?.trim() || '';
+      } catch (firstErr) {
+        if (isGeminiRetryableError(firstErr)) {
+          try {
+            const fallbackRes = await callModel('gemini-3.1-flash-lite', false);
+            rawText = fallbackRes.text?.trim() || '';
+          } catch (secondErr) {
+            if (isGeminiRetryableError(secondErr)) {
+              if (hasGroq) {
+                try {
+                  rawText = (await callGroqJsonFallback(groqSystem, promptContent)) || '';
+                } catch (groqErr) {
+                  console.warn('Groq chat fallback failed, retrying Gemini Flash Lite:', groqErr);
+                  await new Promise((r) => setTimeout(r, 1500));
+                  const retryRes = await callModel('gemini-3.1-flash-lite', false);
+                  rawText = retryRes.text?.trim() || '';
+                }
+              } else {
+                await new Promise((r) => setTimeout(r, 1500));
+                const retryRes = await callModel('gemini-3.1-flash-lite', false);
+                rawText = retryRes.text?.trim() || '';
+              }
+            } else {
+              throw secondErr;
+            }
+          }
+        } else {
+          throw firstErr;
+        }
       }
+    } else {
+      rawText = (await callGroqJsonFallback(groqSystem, promptContent)) || '';
     }
 
     const allowedPaths = new Set([
@@ -4064,9 +4698,8 @@ ${agriContext}`;
     let replyText = '';
     let navLinks: Array<{ label: string; path: string; category?: string }> = [];
 
-    const rawText = response.text?.trim() || '';
     try {
-      const parsed = JSON.parse(rawText) as {
+      const parsed = JSON.parse(stripJsonCodeFence(rawText)) as {
         reply?: string;
         links?: Array<{ label?: string; path?: string; category?: string }>;
       };
@@ -4091,12 +4724,45 @@ ${agriContext}`;
           }));
       }
     } catch {
-      replyText = rawText;
+      replyText = stripJsonCodeFence(rawText);
     }
 
     if (!replyText) {
-      replyText =
+      const fallbackEn =
         'I could not generate a verified response right now. Please explore Government Schemes or try asking again.';
+      if (lang === 'en') {
+        replyText = fallbackEn;
+      } else {
+        const trMap = await translateBatchServerSafe(lang, [fallbackEn]);
+        replyText = trMap[fallbackEn] || fallbackEn;
+      }
+    } else {
+      // Enforce strict single-language script purity on AI reply & navigation link labels
+      const dirtyTexts: string[] = [];
+      if (
+        hasWrongIndianScript(replyText, lang) ||
+        (lang !== 'en' && !hasTargetRegionalScript(replyText, lang))
+      ) {
+        dirtyTexts.push(replyText);
+      }
+      for (const lnk of navLinks) {
+        if (
+          hasWrongIndianScript(lnk.label, lang) ||
+          (lang !== 'en' && !hasTargetRegionalScript(lnk.label, lang))
+        ) {
+          dirtyTexts.push(lnk.label);
+        }
+      }
+      if (dirtyTexts.length > 0) {
+        const cleanMap = await translateBatchServerSafe(lang, dirtyTexts);
+        if (cleanMap[replyText]) {
+          replyText = cleanMap[replyText];
+        }
+        navLinks = navLinks.map((lnk) => ({
+          ...lnk,
+          label: cleanMap[lnk.label] || lnk.label,
+        }));
+      }
     }
 
     await db.insert(chatMessages).values({

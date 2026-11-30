@@ -80,7 +80,7 @@ export const LoginPage: React.FC = () => {
       setForgotMsg(msg);
       setUnverifiedEmail(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+      setError(err instanceof Error ? err.message : t('auth.resendFailed'));
     } finally {
       setResendingVerification(false);
     }
@@ -155,7 +155,7 @@ export const LoginPage: React.FC = () => {
                 onClick={handleResendVerification}
                 className="font-semibold text-[#17613A] underline hover:text-[#207747] disabled:opacity-60"
               >
-                {resendingVerification ? 'Sending verification email...' : 'Resend verification email'}
+                {resendingVerification ? t('auth.sendingVerification') : t('auth.resendVerification')}
               </button>
             )}
           </div>

@@ -188,7 +188,7 @@ export const HomePage: React.FC = () => {
 
       {/* 4. AI Chatbot Preview */}
       <section className="bg-[#FDF3E7] text-[#303030] py-8 sm:py-10 border-t border-[#F47721]/20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-start">
           <div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#17613A]">
               {t('home.chatbotHeading')}

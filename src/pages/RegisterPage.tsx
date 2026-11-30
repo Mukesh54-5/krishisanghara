@@ -72,10 +72,7 @@ export const RegisterPage: React.FC = () => {
         confirmPassword,
       });
       if (res.needsEmailVerification) {
-        setVerificationMsg(
-          res.message ||
-            'Account created! Please check your email inbox and click the verification link before signing in.'
-        );
+        setVerificationMsg(res.message || t('auth.verificationDefault'));
       } else {
         navigate(redirectTarget, { replace: true });
       }
@@ -94,7 +91,7 @@ export const RegisterPage: React.FC = () => {
       const msg = await resendVerification(email.trim());
       setVerificationMsg(msg);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+      setError(err instanceof Error ? err.message : t('auth.resendFailed'));
     } finally {
       setResendingVerification(false);
     }
@@ -148,7 +145,7 @@ export const RegisterPage: React.FC = () => {
                 onClick={handleResendVerification}
                 className="font-semibold text-[#F47721] underline disabled:opacity-60"
               >
-                {resendingVerification ? 'Sending...' : 'Resend verification email'}
+                {resendingVerification ? t('auth.sendingVerification') : t('auth.resendVerification')}
               </button>
               <Link to={loginLink} className="font-bold text-[#17613A] underline">
                 {t('auth.loginHere')}

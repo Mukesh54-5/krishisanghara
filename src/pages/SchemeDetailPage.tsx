@@ -213,7 +213,7 @@ export const SchemeDetailPage: React.FC = () => {
               {tr(scheme.eligibilitySummary)}
             </p>
             {scheme.eligibilityRules?.notes?.length > 0 && (
-              <ul className="mt-3 space-y-1.5 text-xs text-[#303030]/80 list-disc pl-4">
+              <ul className="mt-3 space-y-1.5 text-xs text-[#303030]/80 list-disc ps-4">
                 {scheme.eligibilityRules.notes.map((n, i) => (
                   <li key={i}>{tr(n)}</li>
                 ))}

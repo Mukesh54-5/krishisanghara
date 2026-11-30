@@ -1,12 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { getNormalizedLang } from '../translations/i18n';
 import { AgriculturalIllustration, ProjectLogo } from './ProjectLogo';
 
 export const MainHeader: React.FC = () => {
-  const { t, i18n } = useTranslation();
-  const lang = getNormalizedLang(i18n.language);
+  const { t } = useTranslation();
 
   return (
     <header className="w-full bg-white border-b border-[#E5E7EB]">
@@ -21,13 +19,13 @@ export const MainHeader: React.FC = () => {
             <ProjectLogo className="w-20 h-20 sm:w-24 sm:h-24" />
           </Link>
 
-          {/* Center Section: Brand Title, Regional Tagline, Subtitle */}
+          {/* Center Section: Brand Title, Tagline, Subtitle */}
           <div className="text-center max-w-3xl px-2">
             <h1 className="text-lg sm:text-2xl lg:text-[26px] font-extrabold text-[#17613A] tracking-tight leading-snug">
               {t('header.title')}
             </h1>
             <p className="text-sm sm:text-base lg:text-lg font-bold text-[#207747] mt-1">
-              {lang === 'kn' ? t('header.kannadaTitle') : t('header.hindiTitle')}
+              {t('header.tagline')}
             </p>
             <p className="text-xs sm:text-sm font-semibold text-[#F47721] mt-1">
               &ldquo;{t('header.subtitle')}&rdquo;

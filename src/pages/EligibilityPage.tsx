@@ -70,8 +70,10 @@ export const EligibilityPage: React.FC = () => {
   const schemeShortNames = useMemo(() => schemes.map((s) => s.shortName), [schemes]);
   const trSchemeName = useTranslatedTexts(schemeShortNames);
 
-  const runCheck = useCallback(async () => {
-    setLoading(true);
+  const runCheck = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const data = await checkEligibility(
@@ -91,9 +93,13 @@ export const EligibilityPage: React.FC = () => {
       setResults(data);
       setHasChecked(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('eligibility.errorFallback'));
+      if (!silent) {
+        setError(err instanceof Error ? err.message : t('eligibility.errorFallback'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [
     selectedSchemeId,
@@ -109,7 +115,7 @@ export const EligibilityPage: React.FC = () => {
 
   useEffect(() => {
     if (hasChecked) {
-      void runCheck();
+      void runCheck(true);
     }
     // Re-localize results automatically when language changes after checking
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,7 +123,7 @@ export const EligibilityPage: React.FC = () => {
 
   const handleCheck = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    void runCheck();
+    void runCheck(false);
   };
 
   const eligibleResults = results.filter((res) => res.status === 'eligible');
@@ -260,7 +266,7 @@ export const EligibilityPage: React.FC = () => {
       )}
 
       {/* Results — Only eligible schemes displayed */}
-      {hasChecked && !loading && (
+      {hasChecked && (!loading || results.length > 0) && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-bold text-[#17613A]">{t('eligibility.resultsTitle')}</h2>
@@ -292,7 +298,7 @@ export const EligibilityPage: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-5 h-5 text-[#207747] shrink-0" />
                         <span className="text-sm font-bold text-[#17613A]">
-                          {res.headline}
+                          <TranslatedText text={res.headline} />
                         </span>
                       </div>
                       <h3 className="mt-1 text-lg font-bold text-[#303030]">
@@ -320,9 +326,11 @@ export const EligibilityPage: React.FC = () => {
                   </div>
 
                   {res.reasons.length > 0 && (
-                    <ul className="mt-3 space-y-1 text-sm text-[#303030] list-disc pl-5">
+                    <ul className="mt-3 space-y-1 text-sm text-[#303030] list-disc ps-5">
                       {res.reasons.map((r, i) => (
-                        <li key={i}>{r}</li>
+                        <li key={i}>
+                          <TranslatedText text={r} />
+                        </li>
                       ))}
                     </ul>
                   )}

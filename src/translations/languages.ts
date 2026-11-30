@@ -1,0 +1,325 @@
+export const SUPPORTED_LANGUAGES = [
+  {
+    code: 'en',
+    nativeName: 'English',
+    englishName: 'English',
+    dir: 'ltr',
+    speechLocale: 'en-IN',
+    whisperCode: 'en',
+    aiLanguagePrompt: 'English',
+  },
+  {
+    code: 'hi',
+    nativeName: 'हिन्दी',
+    englishName: 'Hindi',
+    dir: 'ltr',
+    speechLocale: 'hi-IN',
+    whisperCode: 'hi',
+    aiLanguagePrompt: 'Hindi (हिन्दी, strictly in Devanagari script)',
+  },
+  {
+    code: 'kn',
+    nativeName: 'ಕನ್ನಡ',
+    englishName: 'Kannada',
+    dir: 'ltr',
+    speechLocale: 'kn-IN',
+    whisperCode: 'kn',
+    aiLanguagePrompt: 'Kannada (ಕನ್ನಡ, strictly in Kannada script)',
+  },
+  {
+    code: 'te',
+    nativeName: 'తెలుగు',
+    englishName: 'Telugu',
+    dir: 'ltr',
+    speechLocale: 'te-IN',
+    whisperCode: 'te',
+    aiLanguagePrompt: 'Telugu (తెలుగు, strictly in Telugu script)',
+  },
+  {
+    code: 'ta',
+    nativeName: 'தமிழ்',
+    englishName: 'Tamil',
+    dir: 'ltr',
+    speechLocale: 'ta-IN',
+    whisperCode: 'ta',
+    aiLanguagePrompt: 'Tamil (தமிழ், strictly in Tamil script)',
+  },
+  {
+    code: 'ml',
+    nativeName: 'മലയാളം',
+    englishName: 'Malayalam',
+    dir: 'ltr',
+    speechLocale: 'ml-IN',
+    whisperCode: 'ml',
+    aiLanguagePrompt: 'Malayalam (മലയാളം, strictly in Malayalam script)',
+  },
+  {
+    code: 'mr',
+    nativeName: 'मराठी',
+    englishName: 'Marathi',
+    dir: 'ltr',
+    speechLocale: 'mr-IN',
+    whisperCode: 'mr',
+    aiLanguagePrompt: 'Marathi (मराठी, strictly in Devanagari script)',
+  },
+  {
+    code: 'gu',
+    nativeName: 'ગુજરાતી',
+    englishName: 'Gujarati',
+    dir: 'ltr',
+    speechLocale: 'gu-IN',
+    whisperCode: 'gu',
+    aiLanguagePrompt: 'Gujarati (ગુજરાતી, strictly in Gujarati script)',
+  },
+  {
+    code: 'bn',
+    nativeName: 'বাংলা',
+    englishName: 'Bengali',
+    dir: 'ltr',
+    speechLocale: 'bn-IN',
+    whisperCode: 'bn',
+    aiLanguagePrompt: 'Bengali (বাংলা, strictly in Bengali script)',
+  },
+  {
+    code: 'pa',
+    nativeName: 'ਪੰਜਾਬੀ',
+    englishName: 'Punjabi',
+    dir: 'ltr',
+    speechLocale: 'pa-IN',
+    whisperCode: 'pa',
+    aiLanguagePrompt: 'Punjabi (ਪੰਜਾਬੀ, strictly in Gurmukhi script)',
+  },
+  {
+    code: 'or',
+    nativeName: 'ଓଡ଼ିଆ',
+    englishName: 'Odia',
+    dir: 'ltr',
+    speechLocale: 'or-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Odia (ଓଡ଼ିଆ, strictly in Odia script)',
+  },
+  {
+    code: 'as',
+    nativeName: 'অসমীয়া',
+    englishName: 'Assamese',
+    dir: 'ltr',
+    speechLocale: 'as-IN',
+    whisperCode: 'as',
+    aiLanguagePrompt: 'Assamese (অসমীয়া, strictly in Assamese/Bengali script)',
+  },
+  {
+    code: 'ur',
+    nativeName: 'اردو',
+    englishName: 'Urdu',
+    dir: 'rtl',
+    speechLocale: 'ur-IN',
+    whisperCode: 'ur',
+    aiLanguagePrompt: 'Urdu (اردو, strictly in Urdu Perso-Arabic script)',
+  },
+  {
+    code: 'sa',
+    nativeName: 'संस्कृत',
+    englishName: 'Sanskrit',
+    dir: 'ltr',
+    speechLocale: 'sa-IN',
+    whisperCode: 'sa',
+    aiLanguagePrompt: 'Sanskrit (संस्कृत, strictly in Devanagari script)',
+  },
+  {
+    code: 'kok',
+    nativeName: 'कोंकणी',
+    englishName: 'Konkani',
+    dir: 'ltr',
+    speechLocale: 'kok-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Konkani (कोंकणी, strictly in Devanagari script)',
+  },
+  {
+    code: 'ks',
+    nativeName: 'कॉशुर',
+    englishName: 'Kashmiri',
+    dir: 'ltr',
+    speechLocale: 'ks-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Kashmiri (कॉशुर, strictly in Devanagari script)',
+  },
+  {
+    code: 'mni',
+    nativeName: 'মেইতেই',
+    englishName: 'Manipuri / Meitei',
+    dir: 'ltr',
+    speechLocale: 'mni-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Manipuri / Meitei (মেইতেই, strictly in Bengali-Meitei script)',
+  },
+  {
+    code: 'ne',
+    nativeName: 'नेपाली',
+    englishName: 'Nepali',
+    dir: 'ltr',
+    speechLocale: 'ne-NP',
+    whisperCode: 'ne',
+    aiLanguagePrompt: 'Nepali (नेपाली, strictly in Devanagari script)',
+  },
+  {
+    code: 'sd',
+    nativeName: 'سنڌي',
+    englishName: 'Sindhi',
+    dir: 'rtl',
+    speechLocale: 'sd-IN',
+    whisperCode: 'sd',
+    aiLanguagePrompt: 'Sindhi (سنڌي, strictly in Sindhi Perso-Arabic script)',
+  },
+  {
+    code: 'brx',
+    nativeName: 'बड़ो',
+    englishName: 'Bodo',
+    dir: 'ltr',
+    speechLocale: 'brx-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Bodo (बड़ो, strictly in Devanagari script)',
+  },
+  {
+    code: 'doi',
+    nativeName: 'डोगरी',
+    englishName: 'Dogri',
+    dir: 'ltr',
+    speechLocale: 'doi-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Dogri (डोगरी, strictly in Devanagari script)',
+  },
+  {
+    code: 'sat',
+    nativeName: 'संताली',
+    englishName: 'Santali',
+    dir: 'ltr',
+    speechLocale: 'sat-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Santali (संताली, strictly in Devanagari script)',
+  },
+  {
+    code: 'mai',
+    nativeName: 'मैथिली',
+    englishName: 'Maithili',
+    dir: 'ltr',
+    speechLocale: 'mai-IN',
+    whisperCode: null,
+    aiLanguagePrompt: 'Maithili (मैथिली, strictly in Devanagari script)',
+  },
+] as const;
+
+export type SupportedPortalLang = (typeof SUPPORTED_LANGUAGES)[number]['code'];
+export type LanguageMeta = (typeof SUPPORTED_LANGUAGES)[number];
+
+export const SUPPORTED_LANG_CODES: SupportedPortalLang[] = SUPPORTED_LANGUAGES.map(
+  (l) => l.code
+);
+
+const LANG_BY_CODE = new Map<string, LanguageMeta>(
+  SUPPORTED_LANGUAGES.map((l) => [l.code, l])
+);
+
+export function normalizePortalLangCode(raw?: unknown): SupportedPortalLang {
+  if (typeof raw !== 'string') return 'en';
+  const base = raw.trim().toLowerCase().split(/[-_]/)[0];
+  if (LANG_BY_CODE.has(base)) {
+    return base as SupportedPortalLang;
+  }
+  return 'en';
+}
+
+export function getLanguageMeta(raw?: unknown): LanguageMeta {
+  const code = normalizePortalLangCode(raw);
+  return LANG_BY_CODE.get(code) ?? SUPPORTED_LANGUAGES[0];
+}
+
+export function isRtlLanguage(raw?: unknown): boolean {
+  return getLanguageMeta(raw).dir === 'rtl';
+}
+
+/**
+ * Matches any non-English Indian regional script characters used across the 22 regional languages
+ * (Devanagari, Bengali/Assamese/Meitei, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Arabic/Urdu/Sindhi).
+ */
+export const NON_ENGLISH_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u0900-\u0DFF]/;
+
+type IndianScriptKey =
+  | 'devanagari'
+  | 'bengali'
+  | 'gurmukhi'
+  | 'gujarati'
+  | 'odia'
+  | 'tamil'
+  | 'telugu'
+  | 'kannada'
+  | 'malayalam'
+  | 'arabic';
+
+export const INDIAN_SCRIPT_REGEXES: Record<IndianScriptKey, RegExp> = {
+  // Exclude shared Indian punctuation danda/double-danda (\u0964-\u0965) used in Odia/Punjabi/Meitei
+  devanagari: /[\u0900-\u0963\u0966-\u097F]/,
+  bengali: /[\u0980-\u09FF]/,
+  gurmukhi: /[\u0A00-\u0A7F]/,
+  gujarati: /[\u0A80-\u0AFF]/,
+  odia: /[\u0B00-\u0B7F]/,
+  tamil: /[\u0B80-\u0BFF]/,
+  telugu: /[\u0C00-\u0C7F]/,
+  kannada: /[\u0C80-\u0CFF]/,
+  malayalam: /[\u0D00-\u0D7F]/,
+  arabic: /[\u0600-\u06FF\u0750-\u077F]/,
+};
+
+const ALLOWED_SCRIPTS_BY_LANG: Record<SupportedPortalLang, readonly IndianScriptKey[]> = {
+  en: [],
+  hi: ['devanagari'],
+  mr: ['devanagari'],
+  sa: ['devanagari'],
+  kok: ['devanagari'],
+  ks: ['devanagari'],
+  ne: ['devanagari'],
+  brx: ['devanagari'],
+  doi: ['devanagari'],
+  sat: ['devanagari'],
+  mai: ['devanagari'],
+  kn: ['kannada'],
+  te: ['telugu'],
+  ta: ['tamil'],
+  ml: ['malayalam'],
+  gu: ['gujarati'],
+  pa: ['gurmukhi'],
+  or: ['odia'],
+  bn: ['bengali'],
+  as: ['bengali'],
+  mni: ['bengali'],
+  ur: ['arabic'],
+  sd: ['arabic'],
+};
+
+/**
+ * Returns true if `text` contains any Indian regional script character belonging to a DIFFERENT script
+ * than `targetLang` (e.g., Kannada characters inside Hindi, Arabic script inside Devanagari Kashmiri, etc.).
+ */
+export function hasWrongIndianScript(text: string, targetLang: SupportedPortalLang): boolean {
+  if (!text) return false;
+  const allowed = ALLOWED_SCRIPTS_BY_LANG[targetLang] ?? [];
+  for (const [script, re] of Object.entries(INDIAN_SCRIPT_REGEXES) as Array<
+    [IndianScriptKey, RegExp]
+  >) {
+    if (!allowed.includes(script) && re.test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if `text` contains at least one character in the expected regional script of `targetLang`
+ * (always true for 'en').
+ */
+export function hasTargetRegionalScript(text: string, targetLang: SupportedPortalLang): boolean {
+  if (!text) return false;
+  if (targetLang === 'en') return true;
+  const allowed = ALLOWED_SCRIPTS_BY_LANG[targetLang] ?? [];
+  return allowed.some((script) => INDIAN_SCRIPT_REGEXES[script].test(text));
+}
+

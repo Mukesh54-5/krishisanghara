@@ -270,15 +270,23 @@ export const AgriMapPage: React.FC = () => {
         AGRI_CATEGORIES[0].id
       );
     } else if (hasResolvedLocationRef.current) {
-      void resolveLocationAndSearch(
-        { lat: center.lat, lng: center.lng },
-        activeQueryParam,
-        radiusMeters,
-        currentLang,
-        activeCategoryId
+      // Preserve loaded places & markers without triggering Overpass reload on language switch.
+      // Only silently refresh geocode/weather label if current text carries another regional script.
+      const needsRelocalizedWeather = Boolean(
+        weatherSummary?.current?.conditionText &&
+          /[^\x00-\x7F]/.test(weatherSummary.current.conditionText)
       );
+      if (needsRelocalizedWeather) {
+        void fetchWeather({
+          lat: center.lat,
+          lng: center.lng,
+          locationName: centerLabel,
+          lang: currentLang,
+        })
+          .then((w) => setWeatherSummary(w))
+          .catch(() => {});
+      }
     }
-    // Re-localize geocoded location, weather summary, and places when language changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentLang]);
 
@@ -291,15 +299,38 @@ export const AgriMapPage: React.FC = () => {
   );
 
   const dynamicTexts = useMemo(() => {
+    const placeMap = new Map<string, AgriPlaceItem>();
+    for (const p of [...paginatedPlaces, ...places.slice(0, 15)]) {
+      placeMap.set(p.id, p);
+    }
     return [
       centerLabel,
       weatherSummary?.locationName,
       weatherSummary?.current?.conditionText,
-      ...paginatedPlaces.flatMap((p) => [p.name, p.address, p.primaryType, p.village, p.district]),
+      ...Array.from(placeMap.values()).flatMap((p) => [
+        p.name,
+        p.address,
+        p.primaryType,
+        p.village,
+        p.district,
+      ]),
     ];
-  }, [centerLabel, weatherSummary, paginatedPlaces]);
+  }, [centerLabel, weatherSummary, paginatedPlaces, places]);
 
   const tr = useTranslatedTexts(dynamicTexts);
+
+  const translatedPlacesForMap = useMemo(
+    () =>
+      places.map((p) => ({
+        ...p,
+        name: tr(p.name),
+        address: tr(p.address),
+        primaryType: p.primaryType ? tr(p.primaryType) : p.primaryType,
+        village: p.village ? tr(p.village) : p.village,
+        district: p.district ? tr(p.district) : p.district,
+      })),
+    [places, tr]
+  );
 
   const handleSelectPlaceFromMap = (place: AgriPlaceItem | null) => {
     if (!place) {
@@ -561,7 +592,7 @@ export const AgriMapPage: React.FC = () => {
           <form onSubmit={handleLocationSubmit} className="lg:col-span-6 flex flex-wrap sm:flex-nowrap gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <MapPin
-                className="w-4 h-4 text-[#17613A]/60 absolute left-3 top-1/2 -translate-y-1/2"
+                className="w-4 h-4 text-[#17613A]/60 absolute start-3 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
               />
               <input
@@ -570,7 +601,7 @@ export const AgriMapPage: React.FC = () => {
                 onChange={(e) => setLocationInput(e.target.value)}
                 placeholder={t('agriMap.areaPlaceholder')}
                 aria-label={t('agriMap.areaAria')}
-                className="w-full pl-9 pr-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
+                className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
               />
             </div>
             <button
@@ -600,7 +631,7 @@ export const AgriMapPage: React.FC = () => {
           <form onSubmit={handleCustomQuerySubmit} className="lg:col-span-6 flex flex-wrap sm:flex-nowrap gap-2">
             <div className="relative flex-1 min-w-[180px]">
               <Search
-                className="w-4 h-4 text-[#303030]/50 absolute left-3 top-1/2 -translate-y-1/2"
+                className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
               />
               <input
@@ -609,7 +640,7 @@ export const AgriMapPage: React.FC = () => {
                 onChange={(e) => setCustomQuery(e.target.value)}
                 placeholder={t('agriMap.customSearchPlaceholder')}
                 aria-label={t('agriMap.customSearchAria')}
-                className="w-full pl-9 pr-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
+                className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
               />
             </div>
             <select
@@ -701,8 +732,8 @@ export const AgriMapPage: React.FC = () => {
         <div className="lg:col-span-7 bg-white border border-[#E5E7EB] rounded-xl p-3">
           <AgriServicesMap
             center={center}
-            centerLabel={centerLabel}
-            places={places}
+            centerLabel={displayCenterLabel}
+            places={translatedPlacesForMap}
             selectedPlaceId={selectedPlaceId}
             onSelectPlace={handleSelectPlaceFromMap}
             onShowRoute={handleShowRoute}
@@ -718,7 +749,9 @@ export const AgriMapPage: React.FC = () => {
                   km: activeRoute.distanceKm.toFixed(1),
                   min: Math.max(1, Math.round(activeRoute.durationMin)),
                 })}{' '}
-                <span className="font-normal text-[#303030]/70">({activeRoute.provider})</span>
+                <span className="font-normal text-[#303030]/70">
+                  (<TranslatedText text={activeRoute.provider} />)
+                </span>
               </span>
               <button
                 type="button"
@@ -755,8 +788,9 @@ export const AgriMapPage: React.FC = () => {
               <p className="text-xs text-[#303030]/70">
                 {loadingPlaces
                   ? t('agriMap.searchingPlaces')
-                  : errorMsg
-                  ? errorMsg
+                  : errorMsg ? (
+                      <TranslatedText text={errorMsg} />
+                    )
                   : t('agriMap.placesFound', {
                       count: places.length,
                       location: displayCenterLabel,
@@ -774,7 +808,7 @@ export const AgriMapPage: React.FC = () => {
             )}
           </div>
 
-          <div className="mt-3 space-y-3 max-h-[480px] overflow-y-auto pr-1">
+          <div className="mt-3 space-y-3 max-h-[480px] overflow-y-auto pe-1">
             {loadingPlaces ? (
               Array.from({ length: 4 }).map((_, idx) => (
                 <div
@@ -871,7 +905,7 @@ export const AgriMapPage: React.FC = () => {
                       <div className="flex items-center gap-1.5 shrink-0">
                         {typeof place.distanceKm === 'number' && (
                           <span className="text-[11px] font-bold px-2 py-0.5 bg-[#F5F8F5] border border-[#E5E7EB] text-[#17613A] rounded tabular-nums">
-                            {place.distanceKm.toFixed(1)} km
+                            {place.distanceKm.toFixed(1)} {t('agriMap.kmUnit')}
                           </span>
                         )}
                         {place.source === 'supabase' ? (
@@ -1003,7 +1037,9 @@ export const AgriMapPage: React.FC = () => {
                 <span>{t('agriMap.addVerifiedBtn')}</span>
               </button>
               {svcFeedback && (
-                <span className="text-[11px] font-medium text-[#207747]">{svcFeedback}</span>
+                <span className="text-[11px] font-medium text-[#207747]">
+                  <TranslatedText text={svcFeedback} />
+                </span>
               )}
             </div>
 
@@ -1038,7 +1074,7 @@ export const AgriMapPage: React.FC = () => {
                       required
                       value={newSvcName}
                       onChange={(e) => setNewSvcName(e.target.value)}
-                      placeholder="Center / Mandi / Shop Name *"
+                      placeholder={t('agriMap.namePlaceholder')}
                       className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
                     />
                     <input
@@ -1046,7 +1082,7 @@ export const AgriMapPage: React.FC = () => {
                       required
                       value={newSvcAddress}
                       onChange={(e) => setNewSvcAddress(e.target.value)}
-                      placeholder="Full Address *"
+                      placeholder={t('agriMap.addressPlaceholder')}
                       className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
                     />
                     <div className="grid grid-cols-2 gap-2">
@@ -1054,14 +1090,14 @@ export const AgriMapPage: React.FC = () => {
                         type="text"
                         value={newSvcVillage}
                         onChange={(e) => setNewSvcVillage(e.target.value)}
-                        placeholder="Village / Town"
+                        placeholder={t('agriMap.villagePlaceholder')}
                         className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
                       />
                       <input
                         type="text"
                         value={newSvcDistrict}
                         onChange={(e) => setNewSvcDistrict(e.target.value)}
-                        placeholder="District"
+                        placeholder={t('agriMap.districtPlaceholder')}
                         className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
                       />
                     </div>
@@ -1069,7 +1105,7 @@ export const AgriMapPage: React.FC = () => {
                       type="text"
                       value={newSvcPhone}
                       onChange={(e) => setNewSvcPhone(e.target.value)}
-                      placeholder="Phone (optional)"
+                      placeholder={t('agriMap.phonePlaceholder')}
                       className="w-full px-2.5 py-1.5 border border-[#E5E7EB] rounded bg-white"
                     />
                     <button

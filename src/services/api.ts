@@ -10,6 +10,7 @@ import type {
   WeatherReport,
   WebsiteSearchResults,
 } from '../types';
+import type { SupportedPortalLang } from '../translations/languages';
 
 function authHeaders(token?: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -26,6 +27,7 @@ export async function fetchSchemes(params?: {
   state?: string;
   farmerCategory?: string;
   sort?: string;
+  lang?: string;
 }): Promise<Scheme[]> {
   const qs = new URLSearchParams();
   if (params?.search) qs.set('search', params.search);
@@ -35,6 +37,7 @@ export async function fetchSchemes(params?: {
   if (params?.farmerCategory && params.farmerCategory !== 'All')
     qs.set('farmerCategory', params.farmerCategory);
   if (params?.sort) qs.set('sort', params.sort);
+  if (params?.lang) qs.set('lang', params.lang);
 
   const res = await fetch(`/api/schemes?${qs.toString()}`);
   if (!res.ok) throw new Error('Failed to load government schemes');
@@ -466,8 +469,57 @@ export async function searchWebsite(
   return res.json();
 }
 
+const bundlePromiseMap = new Map<SupportedPortalLang, Promise<Record<string, string>>>();
+const bundleMemoryMap = new Map<SupportedPortalLang, Record<string, string>>();
+
+export async function fetchDynamicTranslationBundle(
+  targetLanguage: SupportedPortalLang,
+  forceRefresh = false
+): Promise<Record<string, string>> {
+  if (targetLanguage === 'en') return {};
+  if (!forceRefresh) {
+    const cached = bundleMemoryMap.get(targetLanguage);
+    if (cached) return cached;
+    const inflight = bundlePromiseMap.get(targetLanguage);
+    if (inflight) return inflight;
+  }
+
+  const p = (async () => {
+    try {
+      const res = await fetch(
+        `/api/translations/bundle?lang=${encodeURIComponent(targetLanguage)}`
+      );
+      if (!res.ok) return {};
+      const data = (await res.json().catch(() => ({}))) as {
+        translations?: Record<string, string>;
+      };
+      const map = data.translations && typeof data.translations === 'object' ? data.translations : {};
+      bundleMemoryMap.set(targetLanguage, map);
+      return map;
+    } catch {
+      return {};
+    } finally {
+      bundlePromiseMap.delete(targetLanguage);
+    }
+  })();
+
+  bundlePromiseMap.set(targetLanguage, p);
+  return p;
+}
+
+export function mergeIntoBundleMemoryCache(
+  targetLanguage: SupportedPortalLang,
+  entries: Record<string, string>
+) {
+  if (targetLanguage === 'en') return;
+  const existing = bundleMemoryMap.get(targetLanguage);
+  if (existing) {
+    Object.assign(existing, entries);
+  }
+}
+
 export async function translateBatchTexts(
-  targetLanguage: 'hi' | 'kn',
+  targetLanguage: SupportedPortalLang,
   texts: string[]
 ): Promise<Record<string, string>> {
   if (texts.length === 0) return {};
@@ -482,5 +534,7 @@ export async function translateBatchTexts(
   if (!res.ok && !data.translations) {
     throw new Error('Translation unavailable');
   }
-  return data.translations || {};
+  const map = data.translations || {};
+  mergeIntoBundleMemoryCache(targetLanguage, map);
+  return map;
 }

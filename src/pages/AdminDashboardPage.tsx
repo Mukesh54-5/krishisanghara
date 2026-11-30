@@ -64,13 +64,13 @@ export const AdminDashboardPage: React.FC = () => {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load admin overview.');
+      if (!res.ok) throw new Error(data.error || t('admin.loadOverviewError'));
       setFarmers(data.farmers || []);
       setSchemes(data.schemes || []);
       setAgriItems(data.agricultureItems || []);
       setInquiries(data.inquiries || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load admin data.');
+      setError(err instanceof Error ? err.message : t('admin.loadDataError'));
     } finally {
       setLoading(false);
     }
@@ -130,7 +130,7 @@ export const AdminDashboardPage: React.FC = () => {
       });
       if (!res.ok) {
         const d = await res.json();
-        throw new Error(d.error || 'Failed to add scheme');
+        throw new Error(d.error || t('admin.addSchemeError'));
       }
       setName('');
       setShortName('');
@@ -138,7 +138,7 @@ export const AdminDashboardPage: React.FC = () => {
       setBenefits('');
       await loadAdmin(token);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create scheme.');
+      setError(err instanceof Error ? err.message : t('admin.addSchemeError'));
     }
   };
 
@@ -166,13 +166,13 @@ export const AdminDashboardPage: React.FC = () => {
           summary: agriSummary,
         }),
       });
-      if (!res.ok) throw new Error('Failed to add item');
+      if (!res.ok) throw new Error(t('admin.addAgriError'));
       setAgriTitle('');
       setAgriSubtitle('');
       setAgriSummary('');
       await loadAdmin(token);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add item.');
+      setError(err instanceof Error ? err.message : t('admin.addAgriError'));
     }
   };
 
@@ -349,14 +349,14 @@ export const AdminDashboardPage: React.FC = () => {
           </form>
 
           <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead className="bg-[#F5F8F5] border-b border-[#E5E7EB] text-xs uppercase text-[#17613A]">
                 <tr>
                   <th className="p-3.5">{t('admin.colScheme')}</th>
                   <th className="p-3.5">{t('admin.colLevel')}</th>
                   <th className="p-3.5">{t('admin.colCategory')}</th>
                   <th className="p-3.5">{t('admin.colVerified')}</th>
-                  <th className="p-3.5 text-right">{t('admin.colActions')}</th>
+                  <th className="p-3.5 text-end">{t('admin.colActions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
@@ -368,7 +368,7 @@ export const AdminDashboardPage: React.FC = () => {
                     <td className="p-3.5">{tEnum(t, 'govLevels', s.governmentLevel)}</td>
                     <td className="p-3.5">{tEnum(t, 'schemeCategories', s.category)}</td>
                     <td className="p-3.5 tabular-nums">{s.lastVerifiedDate}</td>
-                    <td className="p-3.5 text-right">
+                    <td className="p-3.5 text-end">
                       <button
                         type="button"
                         onClick={() => handleDeleteScheme(s.id)}
@@ -386,7 +386,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       ) : tab === 'farmers' ? (
         <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead className="bg-[#F5F8F5] border-b border-[#E5E7EB] text-xs uppercase text-[#17613A]">
               <tr>
                 <th className="p-3.5">{t('admin.colName')}</th>
@@ -404,7 +404,13 @@ export const AdminDashboardPage: React.FC = () => {
                   <td className="p-3.5">{f.email}</td>
                   <td className="p-3.5">
                     {f.state ? tEnum(t, 'states', f.state) : '—'}{' '}
-                    {f.district ? `/ ${f.district}` : ''}
+                    {f.district ? (
+                      <>
+                        / <TranslatedText text={f.district} />
+                      </>
+                    ) : (
+                      ''
+                    )}
                   </td>
                   <td className="p-3.5">
                     {f.farmerCategory ? tEnum(t, 'farmerCategories', f.farmerCategory) : '—'}
@@ -476,13 +482,13 @@ export const AdminDashboardPage: React.FC = () => {
           </form>
 
           <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead className="bg-[#F5F8F5] border-b border-[#E5E7EB] text-xs uppercase text-[#17613A]">
                 <tr>
                   <th className="p-3.5">{t('admin.colSection')}</th>
                   <th className="p-3.5">{t('admin.colTitle')}</th>
                   <th className="p-3.5">{t('admin.colSubtitle')}</th>
-                  <th className="p-3.5 text-right">{t('admin.colActions')}</th>
+                  <th className="p-3.5 text-end">{t('admin.colActions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E7EB]">
@@ -499,7 +505,7 @@ export const AdminDashboardPage: React.FC = () => {
                     <td className="p-3.5">
                       <TranslatedText text={item.subtitle} />
                     </td>
-                    <td className="p-3.5 text-right">
+                    <td className="p-3.5 text-end">
                       <button
                         type="button"
                         onClick={() => handleDeleteAgri(item.id)}
@@ -522,7 +528,7 @@ export const AdminDashboardPage: React.FC = () => {
               {t('admin.noInquiries')}
             </div>
           ) : (
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead className="bg-[#F5F8F5] border-b border-[#E5E7EB] text-xs uppercase text-[#17613A]">
                 <tr>
                   <th className="p-3.5">{t('admin.colSender')}</th>
