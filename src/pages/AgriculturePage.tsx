@@ -88,9 +88,9 @@ const AgricultureCard: React.FC<{
   return (
     <article
       ref={cardRef}
-      className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 flex flex-col gap-4 hover:border-[#207747]/60 transition-colors"
+      className="h-full bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4 hover:border-[#207747]/60 transition-colors"
     >
-      <div className="space-y-4">
+      <div className="flex-1 flex flex-col gap-4">
         {/* Top Row: Padded Square Photo beside Title & Summary */}
         <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5">
           <div className="w-full sm:w-40 md:w-44 aspect-square shrink-0 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg overflow-hidden">
@@ -104,7 +104,7 @@ const AgricultureCard: React.FC<{
             />
           </div>
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 flex flex-col">
             <p className="text-xs font-semibold text-[#F47721]">
               {tr(item.subtitle)}
             </p>
@@ -141,7 +141,7 @@ const AgricultureCard: React.FC<{
       </div>
 
       {item.highlights && item.highlights.length > 0 && (
-        <div className="pt-3.5 border-t border-[#E5E7EB] text-xs font-medium text-[#207747] leading-relaxed">
+        <div className="pt-4 border-t border-[#E5E7EB] text-xs font-medium text-[#207747] leading-relaxed">
           {item.highlights.map((h) => tr(h)).join(' · ')}
         </div>
       )}
@@ -229,8 +229,8 @@ export const AgriculturePage: React.FC = () => {
   }, [currentLang, items, filteredItems, requestTranslation]);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-8">
-      <div className="mb-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-8 flex flex-col gap-6">
+      <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#17613A]">
           {activeLabel}
         </h1>
@@ -240,7 +240,7 @@ export const AgriculturePage: React.FC = () => {
       </div>
 
       {/* Section Tabs */}
-      <div className="flex flex-wrap gap-2.5 mb-6 border-b border-[#E5E7EB] pb-4">
+      <div className="flex flex-wrap gap-2.5 border-b border-[#E5E7EB] pb-6">
         {SECTIONS.map((s) => {
           const Icon = s.icon;
           const isCurrent = s.key === activeMeta.key;
@@ -262,8 +262,8 @@ export const AgriculturePage: React.FC = () => {
       </div>
 
       {/* Category Filters & Search (available on all 6 sections) */}
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 mb-8 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="relative flex-1 max-w-md">
             <Search
               className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
@@ -286,7 +286,7 @@ export const AgriculturePage: React.FC = () => {
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2.5">
           {categories.map((cat) => (
             <button
               key={cat}
@@ -308,7 +308,7 @@ export const AgriculturePage: React.FC = () => {
 
       {/* Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           {[1, 2, 3, 4].map((n) => (
             <div key={n} className="min-h-[380px] bg-white border border-[#E5E7EB] rounded-xl animate-pulse" />
           ))}
@@ -330,7 +330,7 @@ export const AgriculturePage: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           {filteredItems.map((item) => (
             <AgricultureCard key={item.id} item={item} FallbackIcon={ActiveIcon} />
           ))}
