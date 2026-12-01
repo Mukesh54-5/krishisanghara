@@ -49,6 +49,7 @@ import {
 import {
   getLanguageMeta,
   hasTargetRegionalScript,
+  hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
   NON_ENGLISH_SCRIPT_RE,
   normalizePortalLangCode,
@@ -4113,9 +4114,10 @@ async function translateUncachedStrings(
 Rules:
 1. Return ONLY a valid JSON object: {"translations": [...]} where "translations" is an array of strings of the EXACT same length and in the EXACT same order as the input array.
 2. NEVER mix or leave characters from any other regional Indian language script (e.g., never emit Kannada script inside Hindi, never emit Perso-Arabic script inside Devanagari Kashmiri, never emit Bengali script inside Devanagari Santali or Bodo, and never emit Gurmukhi inside Devanagari Dogri). Every regional character MUST strictly use ${targetLangName}.
-3. Preserve numbers, measurements, currency symbols (₹), percentages, dates, template placeholders like {{name}}, and URLs accurately.
-4. For widely recognized scheme/technical acronyms like PM-KISAN, PMFBY, KCC, NPK, pH, drip/GPS/AI, keep or pair them naturally in ${targetLangName} so farmers recognize them easily.
-5. Do not omit or merge any array element.${extraNote ? `\n${extraNote}` : ''}`;
+3. Translate ALL general English words, feature names (like "Weather & Spraying Planner", "Eligibility Checker", "Drip Irrigation"), and agricultural concepts (like "AgTech", "Spraying", "Organic Farming") completely into ${targetLangName}. NEVER leave unnecessary English words or add parenthetical English glosses like "(Spraying)" or "(AgTech)".
+4. Preserve numbers, measurements, currency symbols (₹), percentages, dates, template placeholders like {{name}}, and URLs accurately.
+5. Keep only widely recognized official scheme/scientific acronyms like PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, NPK, pH, GPS, AI when appropriate, explaining them in ${targetLangName}.
+6. Do not omit or merge any array element.${extraNote ? `\n${extraNote}` : ''}`;
 
   const invokeTranslationBatch = async (
     itemsToTranslate: string[],
@@ -4247,6 +4249,92 @@ Rules:
 
   scheduleTranslationCacheFlush();
   return resolved;
+}
+
+async function translateUncachedStringsWithNote(
+  lang: SupportedLang,
+  texts: string[],
+  customNote: string
+): Promise<Record<string, string>> {
+  const unique = Array.from(new Set(texts.filter((s) => typeof s === 'string' && s.trim())));
+  if (unique.length === 0 || lang === 'en') return {};
+  const cacheMap = translationMemoryCache[lang];
+  const saved: Array<[string, string | undefined]> = unique.map((s) => [s, cacheMap.get(s)]);
+  for (const s of unique) cacheMap.delete(s);
+  try {
+    // Re-translate using strict cleanup prompt by tagging via direct call if needed, or delegating
+    const ai = getGeminiClient();
+    const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+    if (!ai && !hasGroq) return {};
+    const targetLangName = getLanguageMeta(lang).aiLanguagePrompt;
+    const sysPrompt = `You are an expert agricultural translator. Rewrite and translate each string in the input JSON array so 100% of it is in natural, farmer-friendly ${targetLangName}.
+CRITICAL RULES:
+1. Return ONLY JSON: {"translations": [...]} with exact same length and order.
+2. ${customNote}
+3. NEVER leave English words/phrases like "Weather & Spraying Planner", "AgTech", "Drip Irrigation", "Eligibility Checker", "(Spraying)", "(Irrigation)", "(Harvesting)", or English sentences. Translate all agricultural and interface concepts naturally into ${targetLangName}.
+4. Keep ONLY official scheme acronyms (PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC), essential symbols (NPK, pH, UV, GPS), and official .gov.in URLs.`;
+    const callCleanupModel = (modelName: string) =>
+      ai!.models.generateContent({
+        model: modelName,
+        contents: JSON.stringify(unique),
+        config: {
+          systemInstruction: sysPrompt,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              translations: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ['translations'],
+          },
+        },
+      });
+
+    let raw = '';
+    if (ai) {
+      try {
+        const response = await callCleanupModel('gemini-4-hydrogen');
+        raw = (response.text || '').trim();
+      } catch (firstErr) {
+        if (isGeminiRetryableError(firstErr)) {
+          try {
+            const fallbackRes = await callCleanupModel('gemini-3.1-flash-lite');
+            raw = (fallbackRes.text || '').trim();
+          } catch (secondErr) {
+            if (isGeminiRetryableError(secondErr) && hasGroq) {
+              raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
+            } else {
+              throw secondErr;
+            }
+          }
+        } else {
+          throw firstErr;
+        }
+      }
+    } else {
+      raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
+    }
+    const parsed = JSON.parse(stripJsonCodeFence(raw)) as { translations?: unknown[] };
+    const arr = Array.isArray(parsed.translations) ? parsed.translations : [];
+    const out: Record<string, string> = {};
+    unique.forEach((src, i) => {
+      const tr = typeof arr[i] === 'string' ? arr[i].trim() : '';
+      if (tr && !hasWrongIndianScript(tr, lang)) {
+        out[src] = tr;
+      }
+    });
+    return out;
+  } catch (err) {
+    console.warn(`Non-fatal strict localization fallback (${lang}):`, err);
+    return {};
+  } finally {
+    for (const [s, prev] of saved) {
+      if (prev !== undefined && !cacheMap.has(s)) {
+        cacheMap.set(s, prev);
+      }
+    }
+  }
 }
 
 async function translateBatchServerSafe(
@@ -4496,7 +4584,7 @@ app.post('/api/chatbot/transcribe', optionalAuth, async (req: AuthRequest, res) 
     }
     formData.append(
       'prompt',
-      `KRISHI SANGRAH Indian agricultural platform voice query in ${langMeta.englishName} (${langMeta.nativeName}): PM-KISAN, PMFBY, KCC, PM-KUSUM.`
+      `${langMeta.nativeName}: PM-KISAN, PMFBY, KCC, PM-KUSUM.`
     );
     formData.append('response_format', 'verbose_json');
     formData.append('temperature', '0');
@@ -4793,11 +4881,13 @@ Name: ${userProfile.fullName}, State: ${userProfile.state || 'Not set'}, Distric
     const systemInstruction = `You are the official AI & Voice Assistant for the "KRISHI SANGRAH" educational agricultural platform.
 You know EVERYTHING about the KRISHI SANGRAH website: every page, tool (Eligibility Checker, Real-Time Weather & Daily Activity Planner in Dashboard, Scheme Directory, AI Assistant, Multilingual switcher across 20 Indian languages), all government schemes, and all ${allAgri.length} agricultural guides across Crops, Soil Information, Farm Animals, Organic Farming, Inorganic Farming, and Modern & Foreign Technologies.
 
-CRITICAL LANGUAGE RULE:
+CRITICAL LANGUAGE ENFORCEMENT RULE:
 The currently selected website language is ${langLabel}.
-You MUST write 100% of your "reply" AND 100% of every "links[].label" strictly in ${langLabel}, using warm, concise, clear farmer-friendly language.
-NEVER respond in a different or unrelated language, and NEVER mix multiple Indian languages or scripts together (for example, NEVER put Kannada words inside Hindi, or Hindi words inside Kannada), even if previous conversation turns or the farmer's message contain words from another language.
-Only widely recognized official scheme acronyms (such as PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY) may appear naturally alongside ${langLabel}, and link "path" values must stay exact ASCII routes.
+1. You MUST write 100% of your "reply" AND 100% of every "links[].label" strictly and naturally in ${langLabel}, using warm, concise, clear farmer-friendly language.
+2. NEVER output English sentences, English headings, English UI/tool/page names (such as "Weather & Spraying Planner", "Real-Time Weather & Daily Activity Planner", "Eligibility Checker", "Farmer Dashboard", "Modern & Foreign AgTech", "Drip Irrigation", "Organic Farming", "Inorganic Farming", or "KRISHI SANGRAH" in English letters when a natural localized name exists), and NEVER append English words in parentheses like "(Spraying)", "(Irrigation)", "(Harvesting)", "(Drip Irrigation)", or "(AgTech)".
+3. Translate ALL agricultural and technical terminology (AgTech, drip irrigation, spraying planner, polyhouse, hydroponics, soil reclamation, biofertilizers, integrated nutrient management, eligibility rules) into commonly understood ${langLabel} agricultural vocabulary.
+4. Keep ONLY widely recognized official scheme acronyms (such as PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs when helpful, and explain them clearly in ${langLabel}. NEVER write raw ASCII internal route paths (like /dashboard, /schemes, /eligibility, or /agriculture/technology) inside the "reply" prose — refer to pages strictly in ${langLabel} and put ASCII routes ONLY inside "links[].path".
+5. NEVER respond in a different or unrelated language, and NEVER mix multiple Indian languages or scripts together (for example, NEVER put Kannada words inside Hindi, or Hindi words inside Kannada), even if previous conversation turns or the farmer's message contain words from another language.
 
 STRICT GROUNDING RULES:
 1. Rely ONLY on the KRISHI SANGRAH KNOWLEDGE BASE below for government scheme benefits, eligibility, documents, official portal links, platform features, and crop/soil/animal/tech specifications.
@@ -4968,24 +5058,27 @@ Return ONLY a valid JSON object with exact keys:
         replyText = trMap[fallbackEn] || fallbackEn;
       }
     } else {
-      // Enforce strict single-language script purity on AI reply & navigation link labels
+      // Enforce strict single-language script purity and remove leaked English UI/technical words
+      const needsPurityCleanup = (txt: string) =>
+        hasWrongIndianScript(txt, lang) ||
+        (lang !== 'en' &&
+          (!hasTargetRegionalScript(txt, lang) || hasUnwantedEnglishInRegionalText(txt, lang)));
+
       const dirtyTexts: string[] = [];
-      if (
-        hasWrongIndianScript(replyText, lang) ||
-        (lang !== 'en' && !hasTargetRegionalScript(replyText, lang))
-      ) {
+      if (needsPurityCleanup(replyText)) {
         dirtyTexts.push(replyText);
       }
       for (const lnk of navLinks) {
-        if (
-          hasWrongIndianScript(lnk.label, lang) ||
-          (lang !== 'en' && !hasTargetRegionalScript(lnk.label, lang))
-        ) {
+        if (needsPurityCleanup(lnk.label)) {
           dirtyTexts.push(lnk.label);
         }
       }
       if (dirtyTexts.length > 0) {
-        const cleanMap = await translateBatchServerSafe(lang, dirtyTexts);
+        const cleanMap = await translateUncachedStringsWithNote(
+          lang,
+          dirtyTexts,
+          `Convert every remaining English phrase, UI tool name, agricultural term, or parenthetical English gloss strictly into ${langLabel}, removing unnecessary English words.`
+        );
         if (cleanMap[replyText]) {
           replyText = cleanMap[replyText];
         }

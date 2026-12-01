@@ -23,6 +23,7 @@ import { getNormalizedLang, tEnum } from '../translations/i18n';
 import {
   getLanguageMeta,
   hasTargetRegionalScript,
+  hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
   NON_ENGLISH_SCRIPT_RE,
   type SupportedPortalLang,
@@ -91,7 +92,24 @@ function messageNeedsTranslation(text: string, targetLang: SupportedPortalLang):
   if (!hasTargetRegionalScript(clean, targetLang)) {
     return /[A-Za-z]{2,}/.test(clean) && !KNOWN_ACRONYM_RE.test(clean);
   }
-  return false;
+  return hasUnwantedEnglishInRegionalText(clean, targetLang);
+}
+
+function resolveVoiceErrorFeedback(
+  err: unknown,
+  fallbackKey: string
+): { key?: string; raw?: string } {
+  if (!(err instanceof Error) || !err.message.trim()) {
+    return { key: fallbackKey };
+  }
+  const msg = err.message.toLowerCase();
+  if (msg.includes('empty') || msg.includes('too short') || msg.includes('no speech')) {
+    return { key: 'chatbot.noSpeechCaught' };
+  }
+  if (msg.includes('unable to transcribe') || msg.includes('failed to transcribe') || msg.includes('unavailable')) {
+    return { key: 'chatbot.transcribeFailed' };
+  }
+  return { raw: err.message };
 }
 
 export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
@@ -441,10 +459,11 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         }
       } catch (err) {
         if (isMountedRef.current) {
+          const msg = err instanceof Error ? err.message : '';
           setError(
-            err instanceof Error
-              ? err.message
-              : t('chatbot.reachError')
+            !msg || /unable to reach|failed to get response|temporarily unavailable/i.test(msg)
+              ? t('chatbot.reachError')
+              : msg
           );
         }
       } finally {
@@ -603,9 +622,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
           }
         } catch (err) {
           if (isMountedRef.current) {
-            setVoiceFeedback(
-              err instanceof Error ? { raw: err.message } : { key: 'chatbot.transcribeFailed' }
-            );
+            setVoiceFeedback(resolveVoiceErrorFeedback(err, 'chatbot.transcribeFailed'));
           }
         } finally {
           if (isMountedRef.current) {
@@ -796,7 +813,10 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     if (!embedded) setOpen(false);
   };
 
-  const quickPrompts = t('chatbot.quickPrompts', { returnObjects: true }) as string[];
+  const rawQuickPrompts = t('chatbot.quickPrompts', { returnObjects: true });
+  const quickPrompts = Array.isArray(rawQuickPrompts)
+    ? rawQuickPrompts.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    : [];
 
   const chatBody = (
     <div
@@ -1031,7 +1051,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {msg.links.map((lnk) => {
                           const displayedLabel =
-                            translatedEntry?.links[lnk.label] || lnk.label;
+                            translatedEntry?.links[lnk.label] || tr(lnk.label);
                           return (
                             <button
                               key={lnk.path + lnk.label}

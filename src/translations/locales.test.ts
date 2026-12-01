@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SUPPORTED_LANG_CODES, hasWrongIndianScript, type SupportedPortalLang } from './languages.ts';
+import {
+  SUPPORTED_LANG_CODES,
+  hasUnwantedEnglishInRegionalText,
+  hasWrongIndianScript,
+  type SupportedPortalLang,
+} from './languages.ts';
 
 function collectLeafStrings(obj: unknown, prefix = '', out: Record<string, string> = {}): Record<string, string> {
   if (typeof obj === 'string') {
@@ -48,8 +53,37 @@ test('all 20 locale bundles match en.json keys and contain zero wrong-script cha
         false,
         `Wrong script in ${lang}.json at "${k}": ${val}`
       );
+      if (lang !== 'en' && k.startsWith('chatbot.')) {
+        assert.equal(
+          hasUnwantedEnglishInRegionalText(val, lang as SupportedPortalLang),
+          false,
+          `Unwanted English in ${lang}.json at "${k}": ${val}`
+        );
+        if (lang === 'sat') {
+          assert.equal(
+            /[\u1C50-\u1C7F]/.test(val),
+            false,
+            `Unexpected Ol Chiki character in Devanagari sat.json at "${k}": ${val}`
+          );
+        }
+      }
     }
   }
+});
+
+test('hasUnwantedEnglishInRegionalText catches mixed English while allowing acronyms and URLs', () => {
+  assert.equal(
+    hasUnwantedEnglishInRegionalText('હવામાન અને છંટકાવ આયોજક (Weather & Spraying Planner) વિશે જાણો', 'gu'),
+    true
+  );
+  assert.equal(
+    hasUnwantedEnglishInRegionalText('PM-KISAN અને PMFBY યોજનાની માહિતી pmkisan.gov.in પર જુઓ', 'gu'),
+    false
+  );
+  assert.equal(
+    hasUnwantedEnglishInRegionalText('ટપક સિંચાઈ અને આધુનિક ખેતી ટેકનોલોજી', 'gu'),
+    false
+  );
 });
 
 test('pre-warmed dynamic translation snapshots contain zero wrong-script characters', () => {

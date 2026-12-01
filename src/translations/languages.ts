@@ -293,3 +293,25 @@ export function hasTargetRegionalScript(text: string, targetLang: SupportedPorta
   return allowed.some((script) => INDIAN_SCRIPT_REGEXES[script].test(text));
 }
 
+const ALLOWED_PORTAL_ENGLISH_TERMS_RE =
+  /\b(?:KRISHI|SANGRAH|PM-?KISAN|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|CSC|PKVY|NFSM|NMSA|RKVY|SMAM|SHC|NPK|DAP|SSP|MOP|FYM|INM|PHI|pH|UV|GPS|RTK|GIS|NDVI|IoT|AI|LED|OSM|OTP|SMS|ID|KV|HP|ha|mm|cm|kg|km|min|yr)\b/gi;
+
+/**
+ * Returns true if a non-English regional string still contains unnecessary English words or phrases
+ * (such as "Weather & Spraying Planner", "AgTech", "Drip Irrigation", "(Spraying)", etc.)
+ * outside official scheme acronyms, scientific abbreviations, URLs, and template placeholders.
+ */
+export function hasUnwantedEnglishInRegionalText(
+  text: string,
+  targetLang: SupportedPortalLang
+): boolean {
+  if (!text || targetLang === 'en') return false;
+  const stripped = text
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\b/gi, ' ')
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gov\.in|nic\.in|org\.in|edu\.in|ac\.in|co\.in|com|org|in)\b/gi, ' ')
+    .replace(/\{\{[^}]+\}\}/g, ' ')
+    .replace(ALLOWED_PORTAL_ENGLISH_TERMS_RE, ' ');
+
+  return /\b[A-Za-z]{3,}\b/.test(stripped) || /\b[A-Za-z]{2,}(?:\s+[A-Za-z]{2,})+\b/.test(stripped);
+}
