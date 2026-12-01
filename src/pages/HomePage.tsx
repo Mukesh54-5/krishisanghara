@@ -12,11 +12,9 @@ import {
 } from 'lucide-react';
 import { HeroSlider } from '../components/HeroSlider';
 import { ChatbotIcon } from '../components/ChatbotIcon';
-import { getNormalizedLang } from '../translations/i18n';
 
 export const HomePage: React.FC = () => {
-  const { t, i18n } = useTranslation();
-  const currentLang = getNormalizedLang(i18n.language);
+  const { t } = useTranslation();
 
   const services = [
     {
@@ -64,14 +62,6 @@ export const HomePage: React.FC = () => {
     <div>
       {/* Hero Slider immediately below Navbar */}
       <HeroSlider />
-
-      {currentLang !== 'en' && (
-        <div className="bg-white border-b border-[#E5E7EB]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 text-xs text-[#17613A]">
-            {t('common.translationNotice')}
-          </div>
-        </div>
-      )}
 
       {/* 1. Welcome to the Platform */}
       <section className="bg-white py-8 sm:py-10 border-b border-[#E5E7EB]">
