@@ -427,7 +427,9 @@
     "personalizedTitle": "नोंनि थाखै थि खालामनाय स्किम (Scheme) बिथांखिफोर",
     "personalizedDesc": "नोंनि सेब खालामनाय रायजो, हाइफांनि बिथिं, हा-नि माहा, फसल, आरो सिँचाइनि सोमोन्दै दाथायफोरजों फारायनाय। बिथांखिफोरनि सिफारिसआ मोनजानायखौ थिनो हाया।",
     "viewSchemeDetails": "स्किमनि बिथिंफोरखौ नाय",
-    "whyRecommended": "बेखौ मानो सिफारिस खालामनाय जादों:"
+    "whyRecommended": "बेखौ मानो सिफारिस खालामनाय जादों:",
+    "profileSavedSuccess": "हारुवारि फिफां (Farmer Profile) आ गाहामियै सेभ जाबाय!",
+    "profileUpdatedSuccess": "हारुवारि फिफां (Farmer Profile) आ गाहामियै आपडेट जाबाय!"
   },
   "admin": {
     "accessRequired": "एडमिन (Admin) खौ नांगौ",

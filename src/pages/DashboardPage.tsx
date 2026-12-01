@@ -73,7 +73,7 @@ export const DashboardPage: React.FC = () => {
   const [irrigationAvailability, setIrrigationAvailability] = useState('Rainfed');
   const [farmingType, setFarmingType] = useState('Traditional / Rainfed');
   const [saving, setSaving] = useState(false);
-  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [saveToast, setSaveToast] = useState<{ id: number; message: string } | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
   const hasLoadedDashRef = useRef(false);
@@ -123,6 +123,14 @@ export const DashboardPage: React.FC = () => {
     }
   }, [profile, user, fullName]);
 
+  useEffect(() => {
+    if (!saveToast) return;
+    const timer = window.setTimeout(() => {
+      setSaveToast(null);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [saveToast]);
+
   const dynamicTexts = useMemo(() => {
     return [
       ...recommendations.flatMap((r) => [r.scheme.name, r.scheme.benefits, ...r.reasons]),
@@ -150,7 +158,7 @@ export const DashboardPage: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSaveMsg(null);
+    setSaveToast(null);
     setSaveErr(null);
     try {
       const profilePayload = {
@@ -166,10 +174,15 @@ export const DashboardPage: React.FC = () => {
         irrigationAvailability,
         farmingType,
       };
-      const updated = await updateFarmerProfile(profilePayload, token);
+      const { profile: updated, isNewProfile } = await updateFarmerProfile(profilePayload, token);
       setProfileState(updated);
-      setSaveMsg(t('dashboard.profileSavedMsg'));
-      await loadData(token);
+      setSaveToast({
+        id: Date.now(),
+        message: t(
+          isNewProfile ? 'dashboard.profileSavedSuccess' : 'dashboard.profileUpdatedSuccess'
+        ),
+      });
+      await loadData(token, true);
     } catch (err) {
       setSaveErr(err instanceof Error ? err.message : t('dashboard.profileSaveError'));
     } finally {
@@ -179,6 +192,26 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      {saveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 end-4 sm:end-6 z-50 w-[calc(100vw-2rem)] max-w-sm bg-white border-2 border-[#207747] shadow-xl rounded-xl p-4 pe-10 flex items-start gap-3"
+        >
+          <CheckCircle2 className="w-5 h-5 text-[#17613A] shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-sm font-semibold text-[#17613A] leading-snug">
+            {saveToast.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => setSaveToast(null)}
+            aria-label={t('common.dismiss')}
+            className="absolute top-2 end-2 w-7 h-7 inline-flex items-center justify-center rounded-md text-[#303030]/70 hover:text-[#17613A] hover:bg-[#F5F8F5] text-lg font-bold leading-none transition-colors"
+          >
+            ×
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Sidebar */}
         <aside className="lg:col-span-3">
@@ -416,11 +449,6 @@ export const DashboardPage: React.FC = () => {
                 {t('dashboard.profileDetailsDesc')}
               </p>
 
-              {saveMsg && (
-                <div className="mt-4 bg-[#F5F8F5] border border-[#207747]/40 text-[#17613A] text-xs rounded p-3">
-                  {saveMsg}
-                </div>
-              )}
               {saveErr && (
                 <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3">
                   <TranslatedText text={saveErr} />

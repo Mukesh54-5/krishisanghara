@@ -404,6 +404,8 @@
     "profileDetailsTitle": "Farmer Profile Details",
     "profileDetailsDesc": "Only information needed for scheme recommendations and preliminary eligibility checking is collected.",
     "profileSavedMsg": "Farmer profile saved to PostgreSQL. Recommendations updated.",
+    "profileSavedSuccess": "Farmer Profile Saved Successfully!",
+    "profileUpdatedSuccess": "Farmer Profile Updated Successfully!",
     "profileSaveError": "Failed to save profile.",
     "fullNameLabel": "Full Name *",
     "ageLabel": "Age",

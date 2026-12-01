@@ -919,6 +919,21 @@ app.put('/api/profile', requireAuth, async (req: AuthRequest, res) => {
       updatedAt: new Date(),
     };
 
+    const hasExistingProfileData =
+      existing.length > 0 &&
+      Boolean(
+        existing[0].age !== null ||
+          existing[0].gender ||
+          existing[0].state ||
+          existing[0].district ||
+          existing[0].village ||
+          existing[0].farmerCategory ||
+          existing[0].landHoldingAcres ||
+          existing[0].mainCrop ||
+          existing[0].irrigationAvailability ||
+          existing[0].farmingType
+      );
+
     let updatedProfile;
     if (existing.length > 0) {
       const [row] = await db
@@ -935,7 +950,10 @@ app.put('/api/profile', requireAuth, async (req: AuthRequest, res) => {
       updatedProfile = row;
     }
 
-    res.json({ profile: updatedProfile });
+    res.json({
+      profile: updatedProfile,
+      status: hasExistingProfileData ? 'updated' : 'created',
+    });
   } catch (error) {
     console.error('Update profile error:', error);
     res.status(500).json({ error: 'Failed to save farmer profile.' });

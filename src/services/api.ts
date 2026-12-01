@@ -148,7 +148,7 @@ export async function fetchDashboard(
 export async function updateFarmerProfile(
   profile: Partial<FarmerProfile> & { fullName: string; mobileNumber?: string },
   token: string
-): Promise<FarmerProfile> {
+): Promise<{ profile: FarmerProfile; isNewProfile: boolean }> {
   const res = await fetch('/api/profile', {
     method: 'PUT',
     headers: authHeaders(token),
@@ -156,7 +156,10 @@ export async function updateFarmerProfile(
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to update profile');
-  return data.profile;
+  return {
+    profile: data.profile,
+    isNewProfile: data.status === 'created',
+  };
 }
 
 export async function fetchAgricultureItems(section = 'all'): Promise<AgricultureItem[]> {
