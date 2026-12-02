@@ -540,6 +540,22 @@ export async function transcribeVoiceAudio(
   return data.transcript || '';
 }
 
+export async function refineVoiceTranscript(
+  payload: { transcript: string; language: string },
+  token?: string | null
+): Promise<string> {
+  const res = await fetch('/api/chatbot/refine-transcript', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) return payload.transcript;
+  const data = await res.json();
+  return typeof data.transcript === 'string' && data.transcript.trim()
+    ? data.transcript.trim()
+    : payload.transcript;
+}
+
 export async function searchWebsite(
   query: string,
   lang?: string

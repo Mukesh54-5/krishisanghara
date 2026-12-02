@@ -34,6 +34,7 @@ test('all 20 locale bundles match en.json keys and contain zero wrong-script cha
   const enLeaves = collectLeafStrings(enJson);
   const enKeys = Object.keys(enLeaves);
 
+  assert.equal(enLeaves['chatbot.recordingVoice'], 'Recording voice...');
   assert.ok(enLeaves['chatbot.translateMsg']);
   assert.ok(enLeaves['chatbot.showOriginal']);
   assert.ok(enLeaves['chatbot.translatingMsg']);

@@ -641,7 +641,7 @@
     "transcribingVoice": "Transcribing voice...",
     "noSpeechCaught": "Could not catch speech clearly. Please try again.",
     "transcribeFailed": "Unable to transcribe voice recording.",
-    "recordingVoice": "Recording voice... Click mic again when finished.",
+    "recordingVoice": "Recording voice...",
     "micDenied": "Microphone permission denied. Please allow mic access or type your query.",
     "micBlocked": "Microphone access was blocked. Please allow mic permission in browser settings.",
     "listeningStopped": "Listening stopped. Tap the mic to speak again.",

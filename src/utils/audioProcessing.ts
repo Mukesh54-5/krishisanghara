@@ -1,5 +1,24 @@
 import { getLanguageMeta } from '../translations/languages';
 
+export function removeDcAndSubBass(samples: Float32Array, sampleRate: number): Float32Array {
+  if (samples.length === 0 || sampleRate <= 0) return samples;
+  // First-order ~65Hz high-pass filter removes DC bias and low-frequency fan/wind rumble
+  const rc = 1 / (2 * Math.PI * 65);
+  const dt = 1 / sampleRate;
+  const alpha = rc / (rc + dt);
+  const out = new Float32Array(samples.length);
+  let prevIn = samples[0];
+  let prevOut = 0;
+  out[0] = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const cur = samples[i];
+    prevOut = alpha * (prevOut + cur - prevIn);
+    prevIn = cur;
+    out[i] = prevOut;
+  }
+  return out;
+}
+
 export function resampleMonoAudio(
   input: Float32Array,
   inputRate: number,
@@ -11,6 +30,27 @@ export function resampleMonoAudio(
   const ratio = inputRate / targetRate;
   const outputLength = Math.max(1, Math.round(input.length / ratio));
   const output = new Float32Array(outputLength);
+
+  // Use anti-aliased Hann-weighted window averaging when downsampling to preserve consonant clarity
+  if (ratio > 1.05) {
+    const halfWindow = ratio * 0.6;
+    for (let i = 0; i < outputLength; i++) {
+      const center = i * ratio;
+      const start = Math.max(0, Math.floor(center - halfWindow));
+      const end = Math.min(input.length - 1, Math.ceil(center + halfWindow));
+      let sum = 0;
+      let weightSum = 0;
+      for (let j = start; j <= end; j++) {
+        const dist = Math.abs(j - center) / halfWindow;
+        const w = dist < 1 ? 0.5 * (1 + Math.cos(Math.PI * dist)) : 0;
+        sum += input[j] * w;
+        weightSum += w;
+      }
+      output[i] = weightSum > 0 ? sum / weightSum : input[Math.min(Math.round(center), input.length - 1)];
+    }
+    return output;
+  }
+
   for (let i = 0; i < outputLength; i++) {
     const pos = i * ratio;
     const idx = Math.floor(pos);
@@ -57,7 +97,10 @@ export function encodePcm16Wav(samples: Float32Array, sampleRate: number): Uint8
   return new Uint8Array(buffer);
 }
 
-export function analyzeAndNormalizeMono(samples: Float32Array): {
+export function analyzeAndNormalizeMono(
+  samples: Float32Array,
+  sampleRate = 16000
+): {
   isSilence: boolean;
   normalized: Float32Array;
   peak: number;
@@ -76,20 +119,59 @@ export function analyzeAndNormalizeMono(samples: Float32Array): {
   }
   const rms = Math.sqrt(sumSq / samples.length);
 
-  if (peak < 0.008 || rms < 0.0012) {
+  if (peak < 0.01 || rms < 0.0012) {
     return { isSilence: true, normalized: samples, peak, rms };
   }
 
-  if (peak < 0.35) {
-    const gain = Math.min(3.5, 0.65 / peak);
-    const out = new Float32Array(samples.length);
-    for (let i = 0; i < samples.length; i++) {
-      out[i] = Math.max(-1, Math.min(1, samples[i] * gain));
+  // Check 20ms frame energy so brief mic clicks or static hum without sustained speech count as silence
+  const winLen = Math.max(160, Math.round(sampleRate * 0.02));
+  let voicedWindows = 0;
+  for (let start = 0; start < samples.length; start += winLen) {
+    const end = Math.min(samples.length, start + winLen);
+    let winPeak = 0;
+    let winSumSq = 0;
+    for (let j = start; j < end; j++) {
+      const a = Math.abs(samples[j]);
+      if (a > winPeak) winPeak = a;
+      winSumSq += samples[j] * samples[j];
+    }
+    const winRms = Math.sqrt(winSumSq / Math.max(1, end - start));
+    if (winPeak > 0.015 && winRms > 0.0032) {
+      voicedWindows++;
+    }
+  }
+  if (voicedWindows < 4 && rms < 0.0045) {
+    return { isSilence: true, normalized: samples, peak, rms };
+  }
+
+  // Trim only long leading/trailing dead air, keeping 220ms padding so initial/final consonants are intact
+  const activeThreshold = Math.max(0.003, peak * 0.04);
+  let firstActive = 0;
+  while (firstActive < samples.length && Math.abs(samples[firstActive]) < activeThreshold) {
+    firstActive++;
+  }
+  let lastActive = samples.length - 1;
+  while (lastActive > firstActive && Math.abs(samples[lastActive]) < activeThreshold) {
+    lastActive--;
+  }
+  const padSamples = Math.round(sampleRate * 0.22);
+  const sliceStart = Math.max(0, firstActive - padSamples);
+  const sliceEnd = Math.min(samples.length, lastActive + padSamples + 1);
+  const trimmed =
+    sliceEnd - sliceStart >= Math.round(sampleRate * 0.2)
+      ? samples.subarray(sliceStart, sliceEnd)
+      : samples;
+
+  if (peak < 0.5) {
+    const gain = Math.min(5.0, 0.7 / peak);
+    const out = new Float32Array(trimmed.length);
+    for (let i = 0; i < trimmed.length; i++) {
+      out[i] = Math.max(-1, Math.min(1, trimmed[i] * gain));
     }
     return { isSilence: false, normalized: out, peak, rms };
   }
 
-  return { isSilence: false, normalized: samples, peak, rms };
+  return { isSilence: false, normalized: trimmed, peak, rms };
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -138,7 +220,7 @@ export async function prepareAudioForGroq(
     ctx = new AudioCtx();
     const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
 
-    if (decoded.duration < 0.2 || decoded.length === 0) {
+    if (decoded.duration < 0.18 || decoded.length === 0) {
       return { isSilence: true, base64: '', mimeType: 'audio/wav' };
     }
 
@@ -151,13 +233,14 @@ export async function prepareAudioForGroq(
       }
     }
 
-    const { isSilence, normalized } = analyzeAndNormalizeMono(mono);
+    const filtered = removeDcAndSubBass(mono, decoded.sampleRate);
+    const resampled = resampleMonoAudio(filtered, decoded.sampleRate, 16000);
+    const { isSilence, normalized } = analyzeAndNormalizeMono(resampled, 16000);
     if (isSilence) {
       return { isSilence: true, base64: '', mimeType: 'audio/wav' };
     }
 
-    const resampled = resampleMonoAudio(normalized, decoded.sampleRate, 16000);
-    const wavBytes = encodePcm16Wav(resampled, 16000);
+    const wavBytes = encodePcm16Wav(normalized, 16000);
     return {
       isSilence: false,
       base64: uint8ToBase64(wavBytes),

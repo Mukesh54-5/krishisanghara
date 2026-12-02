@@ -56,6 +56,11 @@ import {
   SUPPORTED_LANG_CODES,
   type SupportedPortalLang,
 } from './src/translations/languages.ts';
+import {
+  applyDeterministicAgriCorrections,
+  getLocalizedBrandName,
+  isSilenceOrHallucinationTranscript,
+} from './src/utils/speechCorrection.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -3952,11 +3957,37 @@ function isGeminiRetryableError(err: unknown): boolean {
   return (
     status === 503 ||
     status === 429 ||
+    status === 404 ||
     msg.includes('503') ||
     msg.includes('429') ||
+    msg.includes('404') ||
     msg.includes('UNAVAILABLE') ||
-    msg.includes('RESOURCE_EXHAUSTED')
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('NOT_FOUND')
   );
+}
+
+const geminiModelCooldownUntil = new Map<string, number>();
+
+function isGeminiModelAvailable(modelName: string): boolean {
+  const until = geminiModelCooldownUntil.get(modelName) ?? 0;
+  return Date.now() >= until;
+}
+
+function markGeminiModelCooldown(modelName: string, err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  const status = (err as { status?: number })?.status;
+  if (status === 404 || msg.includes('404') || msg.includes('NOT_FOUND')) {
+    geminiModelCooldownUntil.set(modelName, Date.now() + 24 * 60 * 60 * 1000);
+  } else if (status === 429 || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+    const isDaily = msg.includes('PerDay') || msg.includes('FreeTier');
+    geminiModelCooldownUntil.set(
+      modelName,
+      Date.now() + (isDaily ? 60 * 60 * 1000 : 10 * 60 * 1000)
+    );
+  } else if (status === 503 || msg.includes('503') || msg.includes('UNAVAILABLE')) {
+    geminiModelCooldownUntil.set(modelName, Date.now() + 60 * 1000);
+  }
 }
 
 let cachedGroqChatModels: { expiresAt: number; models: string[] } | null = null;
@@ -3981,13 +4012,13 @@ async function getAvailableGroqChatModels(groqApiKey: string): Promise<string[]>
     );
 
   const preferredOrder = [
-    'openai/gpt-oss-120b',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
     'llama-3.3-70b-versatile',
     'meta-llama/llama-4-maverick-17b-128e-instruct',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
-    'qwen/qwen3-32b',
+    'openai/gpt-oss-120b',
     'openai/gpt-oss-20b',
     'llama-3.1-8b-instant',
+    'qwen/qwen3-32b',
   ];
   const ranked = [
     ...preferredOrder.filter((id) => availableIds.includes(id)),
@@ -4000,10 +4031,25 @@ async function getAvailableGroqChatModels(groqApiKey: string): Promise<string[]>
   return ranked;
 }
 
+const groqModelCooldownUntil = new Map<string, number>();
+
+function isGroqModelAvailable(model: string): boolean {
+  return Date.now() >= (groqModelCooldownUntil.get(model) ?? 0);
+}
+
 function stripJsonCodeFence(raw: string): string {
-  const trimmed = raw.trim();
-  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return match ? match[1].trim() : trimmed;
+  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const match = withoutThink.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : withoutThink;
+}
+
+function compactTextForGroqLimit(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const headLen = Math.max(400, Math.floor(maxChars * 0.85));
+  const tailLen = Math.max(0, maxChars - headLen - 24);
+  return tailLen > 120
+    ? `${text.slice(0, headLen)}\n...[trimmed]...\n${text.slice(-tailLen)}`
+    : text.slice(0, maxChars);
 }
 
 async function callGroqJsonFallback(
@@ -4018,8 +4064,14 @@ async function callGroqJsonFallback(
     throw new Error('No active Groq chat models available for fallback.');
   }
 
+  const candidateModels = models.filter(isGroqModelAvailable);
+  const orderedModels = (candidateModels.length > 0 ? candidateModels : models).slice(0, 8);
+
+  let currentSystem = systemInstruction;
+  let currentUser = userContent;
   let lastErr: Error | null = null;
-  for (const model of models.slice(0, 4)) {
+
+  for (const model of orderedModels) {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -4031,8 +4083,8 @@ async function callGroqJsonFallback(
         temperature: 0.1,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: userContent },
+          { role: 'system', content: currentSystem },
+          { role: 'user', content: currentUser },
         ],
       }),
     });
@@ -4048,14 +4100,23 @@ async function callGroqJsonFallback(
 
     const errText = await res.text().catch(() => '');
     lastErr = new Error(`Groq fallback (${model}) HTTP ${res.status}: ${errText || res.statusText}`);
-    // Try next discovered model on model-level errors, payload limits, or rate limits
-    if (
-      res.status === 400 ||
-      res.status === 404 ||
-      res.status === 413 ||
-      res.status === 429 ||
-      res.status >= 500
-    ) {
+
+    if (res.status === 413) {
+      // Trim payload progressively before trying the next Groq model so strict 6k–7k ITPM models can succeed
+      const nextSysCap = currentSystem.length > 9000 ? 8500 : Math.max(4000, Math.floor(currentSystem.length * 0.65));
+      const nextUserCap = currentUser.length > 3500 ? 3000 : Math.max(1200, Math.floor(currentUser.length * 0.7));
+      currentSystem = compactTextForGroqLimit(currentSystem, nextSysCap);
+      currentUser = compactTextForGroqLimit(currentUser, nextUserCap);
+      continue;
+    }
+
+    if (res.status === 429) {
+      groqModelCooldownUntil.set(model, Date.now() + 60 * 1000);
+      continue;
+    }
+
+    // Try next discovered model on model-level errors or transient server errors
+    if (res.status === 400 || res.status === 404 || res.status >= 500) {
       continue;
     }
     throw lastErr;
@@ -4165,41 +4226,43 @@ Rules:
 
     let raw = '';
     if (ai) {
-      try {
-        const response = await callModel('gemini-4-hydrogen');
-        raw = (response.text || '').trim();
-      } catch (firstErr) {
-        if (isGeminiRetryableError(firstErr)) {
-          try {
-            const fallbackRes = await callModel('gemini-3.1-flash-lite');
-            raw = (fallbackRes.text || '').trim();
-          } catch (secondErr) {
-            if (isGeminiRetryableError(secondErr)) {
-              if (hasGroq) {
-                try {
-                  raw =
-                    (await callGroqJsonFallback(
-                      sysPrompt,
-                      JSON.stringify(itemsToTranslate)
-                    )) || '';
-                } catch (groqErr) {
-                  console.warn('Groq translate fallback failed, retrying Gemini Flash Lite:', groqErr);
-                  await new Promise((r) => setTimeout(r, 1500));
-                  const retryRes = await callModel('gemini-3.1-flash-lite');
-                  raw = (retryRes.text || '').trim();
-                }
-              } else {
-                await new Promise((r) => setTimeout(r, 1500));
-                const retryRes = await callModel('gemini-3.1-flash-lite');
-                raw = (retryRes.text || '').trim();
-              }
-            } else {
-              throw secondErr;
-            }
-          }
-        } else {
-          throw firstErr;
+      let lastGeminiErr: unknown = null;
+      if (isGeminiModelAvailable('gemini-4-hydrogen')) {
+        try {
+          const response = await callModel('gemini-4-hydrogen');
+          raw = (response.text || '').trim();
+        } catch (firstErr) {
+          markGeminiModelCooldown('gemini-4-hydrogen', firstErr);
+          if (!isGeminiRetryableError(firstErr)) throw firstErr;
+          lastGeminiErr = firstErr;
         }
+      }
+
+      if (!raw && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+        try {
+          const fallbackRes = await callModel('gemini-3.1-flash-lite');
+          raw = (fallbackRes.text || '').trim();
+        } catch (secondErr) {
+          markGeminiModelCooldown('gemini-3.1-flash-lite', secondErr);
+          if (!isGeminiRetryableError(secondErr)) throw secondErr;
+          lastGeminiErr = secondErr;
+        }
+      }
+
+      if (!raw && hasGroq) {
+        try {
+          raw =
+            (await callGroqJsonFallback(
+              sysPrompt,
+              JSON.stringify(itemsToTranslate)
+            )) || '';
+        } catch (groqErr) {
+          console.warn('Groq translate fallback failed:', groqErr);
+        }
+      }
+
+      if (!raw && lastGeminiErr) {
+        throw lastGeminiErr;
       }
     } else {
       raw =
@@ -4311,24 +4374,32 @@ CRITICAL RULES:
 
     let raw = '';
     if (ai) {
-      try {
-        const response = await callCleanupModel('gemini-4-hydrogen');
-        raw = (response.text || '').trim();
-      } catch (firstErr) {
-        if (isGeminiRetryableError(firstErr)) {
-          try {
-            const fallbackRes = await callCleanupModel('gemini-3.1-flash-lite');
-            raw = (fallbackRes.text || '').trim();
-          } catch (secondErr) {
-            if (isGeminiRetryableError(secondErr) && hasGroq) {
-              raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
-            } else {
-              throw secondErr;
-            }
-          }
-        } else {
-          throw firstErr;
+      let lastGeminiErr: unknown = null;
+      if (isGeminiModelAvailable('gemini-4-hydrogen')) {
+        try {
+          const response = await callCleanupModel('gemini-4-hydrogen');
+          raw = (response.text || '').trim();
+        } catch (firstErr) {
+          markGeminiModelCooldown('gemini-4-hydrogen', firstErr);
+          if (!isGeminiRetryableError(firstErr)) throw firstErr;
+          lastGeminiErr = firstErr;
         }
+      }
+      if (!raw && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+        try {
+          const fallbackRes = await callCleanupModel('gemini-3.1-flash-lite');
+          raw = (fallbackRes.text || '').trim();
+        } catch (secondErr) {
+          markGeminiModelCooldown('gemini-3.1-flash-lite', secondErr);
+          if (!isGeminiRetryableError(secondErr)) throw secondErr;
+          lastGeminiErr = secondErr;
+        }
+      }
+      if (!raw && hasGroq) {
+        raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
+      }
+      if (!raw && lastGeminiErr) {
+        throw lastGeminiErr;
       }
     } else {
       raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
@@ -4549,17 +4620,397 @@ function isSilentPcmWav(buffer: Buffer): boolean {
   if (dataStart < 0 || dataSize < 2) return false;
 
   let peak = 0;
+  let sumSq = 0;
+  let sampleCount = 0;
   for (let i = dataStart; i + 1 < dataStart + dataSize; i += 2) {
-    const sample = Math.abs(buffer.readInt16LE(i));
-    if (sample > peak) peak = sample;
+    const sample = buffer.readInt16LE(i);
+    const abs = Math.abs(sample);
+    if (abs > peak) peak = abs;
+    sumSq += sample * sample;
+    sampleCount++;
   }
-  return peak < 64;
+  const rms = sampleCount > 0 ? Math.sqrt(sumSq / sampleCount) : 0;
+  return peak < 320 || rms < 45;
 }
 
-const WHISPER_SILENCE_HALLUCINATION_RE =
-  /^(?:thank\s*you(?:\s+(?:very\s+much|for\s+watching))?|thanks(?:\s+for\s+watching)?|you|bye(?:\s*bye)?|subtitles?\s+by\b.*|amara\.org|mbc\s+뉴스.*)[.!?,।\s]*$/i;
+function isWhisperPromptEcho(text: string, nativeLangName: string): boolean {
+  const cleaned = (text || '').trim();
+  if (!cleaned) return false;
+  if (/^indian\s+english\s+farmer\s+query\s+on\s+krishi\s+sangrah\b/i.test(cleaned)) {
+    return true;
+  }
+  if (nativeLangName && cleaned.toLowerCase().startsWith(`${nativeLangName.toLowerCase()}:`)) {
+    return true;
+  }
+  return false;
+}
 
-// Voice Audio Transcription via Groq Speech-to-Text (whisper-large-v3)
+interface SpeechVocabCache {
+  expiresAt: number;
+  localizedBrand: string;
+  whisperPromptBase: string;
+  domainTermsSummary: string;
+  localizedTermsSummary: string;
+}
+
+const speechVocabCacheByLang = new Map<SupportedLang, SpeechVocabCache>();
+
+function readLocaleSpeechSeedTerms(lang: SupportedLang): string[] {
+  const locFile = path.join(LOCALES_DIR, `${lang}.json`);
+  if (!fs.existsSync(locFile)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(locFile, 'utf8')) as {
+      chatbot?: { assistantTitle?: string; quickPrompts?: string[] };
+      agriculture?: { sections?: Record<string, { label?: string }> };
+    };
+    const terms: string[] = [];
+    if (parsed.chatbot?.assistantTitle) {
+      terms.push(parsed.chatbot.assistantTitle.trim());
+    }
+    if (parsed.agriculture?.sections) {
+      for (const sec of Object.values(parsed.agriculture.sections)) {
+        if (sec?.label) terms.push(sec.label.trim());
+      }
+    }
+    return terms.filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function getSpeechDomainVocabulary(lang: SupportedLang): Promise<SpeechVocabCache> {
+  const now = Date.now();
+  const cached = speechVocabCacheByLang.get(lang);
+  if (cached && cached.expiresAt > now) {
+    return cached;
+  }
+
+  const localizedBrand = getLocalizedBrandName(lang);
+  const coreTerms = [
+    'Krishi Sangrah',
+    'Krishi Mitra',
+    'Wheat',
+    'Paddy',
+    'Rice',
+    'Maize',
+    'Cotton',
+    'Sugarcane',
+    'Mustard',
+    'Soybean',
+    'Groundnut',
+    'Bajra',
+    'Jowar',
+    'Ragi',
+    'Chickpea',
+    'Pulses',
+    'Turmeric',
+    'Kharif',
+    'Rabi',
+    'Zaid',
+    'Drip Irrigation',
+    'Sprinkler Irrigation',
+    'Vermicompost',
+    'Biofertilizer',
+    'Polyhouse',
+    'Hydroponics',
+    'AgTech',
+    'Soil Health Card',
+    'Weather & Spraying Planner',
+    'Eligibility Checker',
+    'Organic Farming',
+    'Inorganic Farming',
+    'Urea',
+    'DAP',
+    'NPK',
+    'Potash',
+    'Mandi',
+    'MSP',
+    'APMC',
+    'KVK',
+    'Krishi Vigyan Kendra',
+    'PM-KISAN',
+    'PMFBY',
+    'Fasal Bima Yojana',
+    'KCC',
+    'Kisan Credit Card',
+    'PM-KUSUM',
+    'PMKSY',
+    'PKVY',
+    'e-NAM',
+  ];
+
+  const dynamicEnglishTerms: string[] = [];
+  const localizedTerms: string[] = [localizedBrand, ...readLocaleSpeechSeedTerms(lang)];
+  const langCache = lang !== 'en' ? translationMemoryCache[lang] : null;
+
+  try {
+    await ensureSeeded();
+    const [schemeRows, agriRows] = await Promise.all([
+      db.select({ shortName: schemes.shortName, name: schemes.name }).from(schemes),
+      db.select({ title: agricultureItems.title }).from(agricultureItems),
+    ]);
+    for (const s of schemeRows) {
+      if (s.shortName) dynamicEnglishTerms.push(s.shortName.trim());
+      if (langCache && s.name) {
+        const trName = langCache.get(s.name);
+        if (trName) localizedTerms.push(trName.trim());
+      }
+    }
+    for (const a of agriRows.slice(0, 60)) {
+      if (a.title) {
+        const cleanEn = a.title.replace(/\s*\([^)]*\)/g, '').trim();
+        dynamicEnglishTerms.push(cleanEn);
+        if (langCache) {
+          const trTitle = langCache.get(a.title);
+          if (trTitle) localizedTerms.push(trTitle.replace(/\s*\([^)]*\)/g, '').trim());
+        }
+      }
+    }
+    if (langCache) {
+      for (const term of coreTerms) {
+        const trTerm = langCache.get(term);
+        if (trTerm) localizedTerms.push(trTerm.trim());
+      }
+    }
+  } catch {
+    // Use core + locale terms if DB query is unavailable
+  }
+
+  const uniqueEn = Array.from(new Set([...coreTerms, ...dynamicEnglishTerms])).filter(Boolean);
+  const uniqueLocalized = Array.from(
+    new Set([...localizedTerms, 'PM-KISAN', 'PMFBY', 'KCC', 'PM-KUSUM', 'e-NAM'])
+  ).filter(Boolean);
+
+  // For Whisper, keeping the prompt in the target language's native script strongly anchors
+  // Whisper's output script for all Indian languages (especially non-Latin & whisperCode:null languages).
+  const whisperPromptBase =
+    lang === 'en'
+      ? uniqueEn.slice(0, 48).join(', ')
+      : uniqueLocalized.slice(0, 42).join(', ');
+
+  const entry: SpeechVocabCache = {
+    expiresAt: now + 5 * 60 * 1000,
+    localizedBrand,
+    whisperPromptBase,
+    domainTermsSummary: uniqueEn.slice(0, 85).join(', '),
+    localizedTermsSummary: uniqueLocalized.slice(0, 60).join(', '),
+  };
+  speechVocabCacheByLang.set(lang, entry);
+  return entry;
+}
+
+async function refineAgriculturalTranscript(
+  rawTranscript: string,
+  lang: SupportedLang,
+  vocab: SpeechVocabCache
+): Promise<string> {
+  if (isSilenceOrHallucinationTranscript(rawTranscript)) return '';
+  const deterministic = applyDeterministicAgriCorrections(rawTranscript, lang);
+  if (!deterministic || isSilenceOrHallucinationTranscript(deterministic)) return '';
+
+  const langMeta = getLanguageMeta(lang);
+  const ai = getGeminiClient();
+  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+  if (!ai && !hasGroq) {
+    return deterministic;
+  }
+
+  const inputHasWrongScript = lang !== 'en' && hasWrongIndianScript(deterministic, lang);
+
+  const systemInstruction = `You are a speech-to-text post-processor for the "${vocab.localizedBrand}" ("Krishi Sangrah") Indian agricultural portal.
+Your ONLY job is to fix phonetic speech-recognition errors caused by Indian English accents or regional Indian pronunciations.
+
+ACTIVE LANGUAGE: ${langMeta.aiLanguagePrompt}
+LOCALIZED DOMAIN VOCABULARY: ${vocab.localizedTermsSummary}
+ENGLISH / ACRONYM VOCABULARY: ${vocab.domainTermsSummary}
+
+STRICT RULES:
+1. Fix ONLY obvious speech-recognition mishearings of agricultural words, crop names, farming practices, Indian government schemes, and website names (e.g., "Vita"/"weat"/"wheet" -> "Wheat" or its natural ${langMeta.englishName} word if spoken in ${langMeta.englishName}; "Trishisangra"/"Krisi sangra"/"त्रिशीसंग्रह"/"ત્રિશીસંગ્રહ" -> "${vocab.localizedBrand}" or "Krishi Sangrah"; "fossil bima" -> "Fasal Bima"; "PM Kishan" -> "PM-KISAN"; "karif" -> "Kharif"; "patty" -> "paddy"; "trip irrigation" -> "drip irrigation").
+2. ${
+    inputHasWrongScript
+      ? `The upstream recognizer used a neighboring regional script instead of ${langMeta.aiLanguagePrompt}. Convert/correct the transcript naturally into ${langMeta.aiLanguagePrompt} while keeping official acronyms like PM-KISAN, PMFBY, KCC intact.`
+      : `Preserve the speaker's exact intent, grammar, and language (keep ${langMeta.aiLanguagePrompt} if spoken in ${langMeta.englishName}; keep English if the user spoke English). NEVER answer the question, and NEVER add extra words.`
+  }
+3. If the transcript is already accurate, return it unchanged.`;
+
+  const userPrompt = `Raw voice transcript (${langMeta.englishName}): "${deterministic}"`;
+
+  try {
+    let corrected = '';
+    const invokeGeminiRefine = async (modelName: string, useLowThinking: boolean) => {
+      const response = await ai!.models.generateContent({
+        model: modelName,
+        contents: userPrompt,
+        config: {
+          systemInstruction,
+          ...(useLowThinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              correctedTranscript: { type: Type.STRING },
+            },
+            required: ['correctedTranscript'],
+          },
+        },
+      });
+      const parsed = JSON.parse(stripJsonCodeFence(response.text || '{}')) as {
+        correctedTranscript?: string;
+      };
+      return typeof parsed.correctedTranscript === 'string'
+        ? parsed.correctedTranscript.trim()
+        : '';
+    };
+
+    // Prioritize Groq when Gemini free-tier quota is cooled down; otherwise cascade Gemini -> Flash Lite -> Groq
+    if (ai && isGeminiModelAvailable('gemini-4-hydrogen')) {
+      try {
+        corrected = await invokeGeminiRefine('gemini-4-hydrogen', true);
+      } catch (err) {
+        markGeminiModelCooldown('gemini-4-hydrogen', err);
+      }
+    }
+
+    if (!corrected && ai && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+      try {
+        corrected = await invokeGeminiRefine('gemini-3.1-flash-lite', false);
+      } catch (err) {
+        markGeminiModelCooldown('gemini-3.1-flash-lite', err);
+      }
+    }
+
+    if (!corrected && hasGroq) {
+      try {
+        const groqJson = await callGroqJsonFallback(
+          `${systemInstruction}\nReturn ONLY valid JSON: {"correctedTranscript":"..."}`,
+          userPrompt
+        );
+        if (groqJson) {
+          const parsed = JSON.parse(groqJson) as { correctedTranscript?: string };
+          corrected =
+            typeof parsed.correctedTranscript === 'string' ? parsed.correctedTranscript.trim() : '';
+        }
+      } catch (groqErr) {
+        console.warn(
+          'Groq transcript refinement failed, using deterministic result:',
+          groqErr instanceof Error ? groqErr.message : groqErr
+        );
+      }
+    }
+
+    if (
+      corrected &&
+      corrected.length <= Math.max(deterministic.length * 2 + 25, 40) &&
+      !hasWrongIndianScript(corrected, lang)
+    ) {
+      return applyDeterministicAgriCorrections(corrected, lang);
+    }
+  } catch (err) {
+    console.warn(
+      'Transcript refinement fallback to deterministic result:',
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  return deterministic;
+}
+
+async function transcribeWithGroqWhisper(
+  audioBuffer: Buffer,
+  audioMeta: { mimeType: string; ext: string },
+  lang: SupportedLang,
+  vocab: SpeechVocabCache,
+  groqApiKey: string
+): Promise<{ ok: boolean; status: number; transcript: string; detectedLanguage: string | null }> {
+  const langMeta = getLanguageMeta(lang);
+  const formData = new FormData();
+  const audioBlob = new Blob([new Uint8Array(audioBuffer)], { type: audioMeta.mimeType });
+  formData.append('file', audioBlob, `voice-input.${audioMeta.ext}`);
+  formData.append('model', 'whisper-large-v3');
+  if (langMeta.whisperCode) {
+    formData.append('language', langMeta.whisperCode);
+  }
+  formData.append(
+    'prompt',
+    lang === 'en'
+      ? `Indian English farmer query on Krishi Sangrah: ${vocab.whisperPromptBase}.`
+      : `${langMeta.nativeName}: ${vocab.whisperPromptBase}.`
+  );
+  formData.append('response_format', 'verbose_json');
+  formData.append('temperature', '0');
+
+  const groqResponse = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${groqApiKey}`,
+    },
+    body: formData,
+  });
+
+  const rawText = await groqResponse.text();
+  let parsed: {
+    text?: string;
+    language?: string;
+    segments?: Array<{
+      text?: string;
+      no_speech_prob?: number;
+      avg_logprob?: number;
+      compression_ratio?: number;
+    }>;
+  } = {};
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    parsed = {};
+  }
+
+  if (!groqResponse.ok) {
+    console.error('Groq Speech-to-Text error:', groqResponse.status, rawText.slice(0, 200));
+    return {
+      ok: false,
+      status: groqResponse.status,
+      transcript: '',
+      detectedLanguage: null,
+    };
+  }
+
+  let transcript = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+  if (Array.isArray(parsed.segments) && parsed.segments.length > 0) {
+    const speechSegments = parsed.segments.filter((seg) => {
+      const noSpeech = typeof seg.no_speech_prob === 'number' ? seg.no_speech_prob : 0;
+      const avgLogProb = typeof seg.avg_logprob === 'number' ? seg.avg_logprob : 0;
+      const compression = typeof seg.compression_ratio === 'number' ? seg.compression_ratio : 1;
+      return (
+        noSpeech < 0.55 &&
+        avgLogProb > -0.85 &&
+        compression <= 2.4 &&
+        !(noSpeech >= 0.3 && avgLogProb <= -0.65)
+      );
+    });
+    transcript = speechSegments
+      .map((seg) => (typeof seg.text === 'string' ? seg.text.trim() : ''))
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+  }
+
+  if (
+    transcript &&
+    (isSilenceOrHallucinationTranscript(transcript) ||
+      isWhisperPromptEcho(transcript, langMeta.nativeName))
+  ) {
+    transcript = '';
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    transcript,
+    detectedLanguage: typeof parsed.language === 'string' ? parsed.language : null,
+  };
+}
+
+// Voice Audio Transcription (Groq Whisper + Gemini fallback + Context-Aware Agri Refinement)
 app.post('/api/chatbot/transcribe', optionalAuth, async (req: AuthRequest, res) => {
   try {
     const { audioBase64, mimeType = 'audio/webm', language } = req.body ?? {};
@@ -4568,17 +5019,18 @@ app.post('/api/chatbot/transcribe', optionalAuth, async (req: AuthRequest, res) 
     }
     const lang = normalizeLang(language);
 
+    const ai = getGeminiClient();
     const groqApiKey = process.env.GROQ_API_KEY?.trim();
-    if (!groqApiKey) {
+    if (!ai && !groqApiKey) {
       return res.status(503).json({
-        error: 'Voice transcription is unavailable because GROQ_API_KEY is not configured.',
+        error: 'Voice transcription is unavailable because no AI transcription API key is configured.',
       });
     }
 
-    const cleanBase64 = audioBase64.includes(',')
-      ? audioBase64.slice(audioBase64.indexOf(',') + 1)
-      : audioBase64;
-    const audioBuffer = Buffer.from(cleanBase64.trim(), 'base64');
+    const cleanBase64 = (
+      audioBase64.includes(',') ? audioBase64.slice(audioBase64.indexOf(',') + 1) : audioBase64
+    ).trim();
+    const audioBuffer = Buffer.from(cleanBase64, 'base64');
 
     if (audioBuffer.length < 100) {
       return res.status(400).json({ error: 'Recorded audio is empty or too short.' });
@@ -4593,87 +5045,128 @@ app.post('/api/chatbot/transcribe', optionalAuth, async (req: AuthRequest, res) 
     }
 
     const langMeta = getLanguageMeta(lang);
-    const formData = new FormData();
-    const audioBlob = new Blob([audioBuffer], { type: audioMeta.mimeType });
-    formData.append('file', audioBlob, `voice-input.${audioMeta.ext}`);
-    formData.append('model', 'whisper-large-v3');
-    if (langMeta.whisperCode) {
-      formData.append('language', langMeta.whisperCode);
-    }
-    formData.append(
-      'prompt',
-      `${langMeta.nativeName}: PM-KISAN, PMFBY, KCC, PM-KUSUM.`
-    );
-    formData.append('response_format', 'verbose_json');
-    formData.append('temperature', '0');
+    const vocab = await getSpeechDomainVocabulary(lang);
 
-    const groqResponse = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${groqApiKey}`,
-      },
-      body: formData,
-    });
+    let rawTranscript = '';
+    let detectedLanguage: string | null = lang;
+    let groqHandled = false;
 
-    const rawText = await groqResponse.text();
-    let parsed: {
-      text?: string;
-      language?: string;
-      segments?: Array<{
-        text?: string;
-        no_speech_prob?: number;
-        avg_logprob?: number;
-      }>;
-      error?: { message?: string };
-    } = {};
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      parsed = {};
-    }
-
-    if (!groqResponse.ok) {
-      const upstreamMessage = parsed.error?.message || `Groq API returned status ${groqResponse.status}`;
-      console.error('Groq Speech-to-Text error:', groqResponse.status, upstreamMessage);
-      return res.status(groqResponse.status >= 400 && groqResponse.status < 500 ? groqResponse.status : 502).json({
-        error: 'Unable to transcribe audio right now. Please try again.',
-      });
-    }
-
-    let transcript = typeof parsed.text === 'string' ? parsed.text.trim() : '';
-    if (Array.isArray(parsed.segments) && parsed.segments.length > 0) {
-      const speechSegments = parsed.segments.filter((seg) => {
-        const noSpeech = typeof seg.no_speech_prob === 'number' ? seg.no_speech_prob : 0;
-        const avgLogProb = typeof seg.avg_logprob === 'number' ? seg.avg_logprob : 0;
-        return noSpeech < 0.72 && !(noSpeech >= 0.35 && avgLogProb <= -0.95);
-      });
-      transcript = speechSegments
-        .map((seg) => (typeof seg.text === 'string' ? seg.text.trim() : ''))
-        .filter(Boolean)
-        .join(' ')
-        .trim();
-
-      if (transcript && WHISPER_SILENCE_HALLUCINATION_RE.test(transcript)) {
-        const hasConfidentSpeech = speechSegments.some((seg) => {
-          const noSpeech = typeof seg.no_speech_prob === 'number' ? seg.no_speech_prob : 0;
-          const avgLogProb = typeof seg.avg_logprob === 'number' ? seg.avg_logprob : 0;
-          return noSpeech < 0.25 && avgLogProb > -0.7;
+    // 1. Primary when GROQ_API_KEY is configured: Groq whisper-large-v3 with localized agricultural prompt
+    //    (preserves Gemini free-tier quota and avoids 404/429 cascades)
+    if (groqApiKey) {
+      const groqRes = await transcribeWithGroqWhisper(audioBuffer, audioMeta, lang, vocab, groqApiKey);
+      if (!groqRes.ok && !ai) {
+        return res.status(groqRes.status >= 400 && groqRes.status < 500 ? groqRes.status : 502).json({
+          error: 'Unable to transcribe audio right now. Please try again.',
         });
-        if (!hasConfidentSpeech) {
-          transcript = '';
+      }
+      if (groqRes.ok) {
+        groqHandled = true;
+        rawTranscript = groqRes.transcript;
+        if (groqRes.detectedLanguage) {
+          detectedLanguage = groqRes.detectedLanguage;
         }
       }
     }
 
+    // 2. Fallback (only when GROQ_API_KEY is absent or Groq transcription failed): Gemini multimodal audio
+    if (!groqHandled && !rawTranscript && ai) {
+      const audioPart = {
+        inlineData: {
+          mimeType: audioMeta.mimeType,
+          data: cleanBase64,
+        },
+      };
+      const transcribePrompt = `Transcribe this spoken audio accurately.
+Selected portal language: ${langMeta.aiLanguagePrompt}.
+Speaker context: An Indian farmer speaking naturally on the "${vocab.localizedBrand}" ("Krishi Sangrah") portal in ${langMeta.englishName}, Indian English, or code-switched ${langMeta.englishName}/English.
+If the speaker speaks in ${langMeta.englishName}, write strictly in ${langMeta.aiLanguagePrompt}. If the speaker speaks clearly in English, write accurate English.
+Localized agricultural & website vocabulary: ${vocab.localizedTermsSummary}.
+English / acronym agricultural vocabulary: ${vocab.domainTermsSummary}.
+Accurately recognize agricultural crops, farming terms, government schemes, and website names (for example: "Wheat" rather than "Vita", "${vocab.localizedBrand}" / "Krishi Sangrah" rather than "Trishisangra", "Fasal Bima" rather than "fossil bima", "PM-KISAN", "KCC", "Kharif", "Rabi").
+Output ONLY the transcribed text in plain text with no quotes, labels, or explanation. If there is only silence or background noise, return an empty string.`;
+
+      if (isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+        try {
+          const flashLiteRes = await ai.models.generateContent({
+            model: 'gemini-3.1-flash-lite',
+            contents: { parts: [audioPart, { text: transcribePrompt }] },
+          });
+          rawTranscript = flashLiteRes.text?.trim() || '';
+        } catch (err) {
+          markGeminiModelCooldown('gemini-3.1-flash-lite', err);
+          console.warn(
+            'gemini-3.1-flash-lite audio transcription error:',
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+
+      if (!rawTranscript && isGeminiModelAvailable('gemini-4-hydrogen')) {
+        try {
+          const fallbackRes = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: { parts: [audioPart, { text: transcribePrompt }] },
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          });
+          rawTranscript = fallbackRes.text?.trim() || '';
+        } catch (fallbackErr) {
+          markGeminiModelCooldown('gemini-4-hydrogen', fallbackErr);
+          console.warn(
+            'gemini-4-hydrogen audio transcription error:',
+            fallbackErr instanceof Error ? fallbackErr.message : fallbackErr
+          );
+        }
+      }
+    }
+
+    if (
+      !rawTranscript ||
+      isSilenceOrHallucinationTranscript(rawTranscript) ||
+      isWhisperPromptEcho(rawTranscript, langMeta.nativeName)
+    ) {
+      return res.json({ transcript: '', detectedLanguage: null });
+    }
+
+    // 3. Context-aware agricultural & Indian-accent phonetic refinement across all 20 languages
+    const transcript = await refineAgriculturalTranscript(rawTranscript, lang, vocab);
+    if (!transcript || isSilenceOrHallucinationTranscript(transcript)) {
+      return res.json({ transcript: '', detectedLanguage: null });
+    }
+
     res.json({
       transcript,
-      detectedLanguage: typeof parsed.language === 'string' ? parsed.language : null,
+      detectedLanguage,
     });
   } catch (error) {
     console.error('Audio transcription error:', error);
     res.status(500).json({
       error: 'Unable to transcribe audio right now. Please try again.',
     });
+  }
+});
+
+// Context-aware transcript refinement for browser SpeechRecognition fallback
+app.post('/api/chatbot/refine-transcript', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    const { transcript, language } = req.body ?? {};
+    if (typeof transcript !== 'string' || isSilenceOrHallucinationTranscript(transcript)) {
+      return res.json({ transcript: '' });
+    }
+    const lang = normalizeLang(language);
+    const vocab = await getSpeechDomainVocabulary(lang);
+    const refined = await refineAgriculturalTranscript(transcript.trim(), lang, vocab);
+    res.json({
+      transcript: isSilenceOrHallucinationTranscript(refined) ? '' : refined,
+    });
+  } catch (error) {
+    console.error('Transcript refinement error:', error);
+    const lang = normalizeLang(req.body?.language);
+    const raw = typeof req.body?.transcript === 'string' ? req.body.transcript.trim() : '';
+    const corrected = applyDeterministicAgriCorrections(raw, lang);
+    res.json({ transcript: isSilenceOrHallucinationTranscript(corrected) ? '' : corrected });
   }
 });
 
@@ -4964,51 +5457,126 @@ ${agriContext}`;
         },
       });
 
-    const groqSystem = `${systemInstruction}
+    const clipText = (txt: string, maxLen: number) =>
+      txt.length > maxLen ? `${txt.slice(0, maxLen - 1)}…` : txt;
+
+    const groqPagesContext = SITE_PAGES_CATALOG.map(
+      (p) => `- ${p.path}: ${p.title}`
+    ).join('\n');
+
+    const groqDetailedSchemes = scoredSchemes.slice(0, 4).map(({ scheme: s }) => {
+      const rules = s.eligibilityRules;
+      const ruleSummary = [
+        rules.states?.length ? `States:${rules.states.slice(0, 4).join(',')}` : '',
+        rules.farmerCategories?.length ? `Cat:${rules.farmerCategories.join(',')}` : '',
+        rules.minLandAcres !== undefined ? `MinAcres:${rules.minLandAcres}` : '',
+        rules.maxLandAcres !== undefined ? `MaxAcres:${rules.maxLandAcres}` : '',
+      ]
+        .filter(Boolean)
+        .join(';');
+      return `- [/schemes/${s.slug}] ${s.name} (${s.shortName}, ${s.stateName}): ${clipText(s.benefits, 180)} | Elig: ${clipText(s.eligibilitySummary, 140)}${ruleSummary ? ` (${ruleSummary})` : ''} | Docs: ${s.requiredDocuments.slice(0, 4).join(', ')} | ${s.officialUrl}`;
+    });
+
+    const groqCompactSchemes = scoredSchemes
+      .slice(4, 16)
+      .map(
+        ({ scheme: s }) =>
+          `- [/schemes/${s.slug}] ${s.shortName} (${s.stateName}): ${clipText(s.benefits, 85)}`
+      );
+
+    const groqAgriContext = scoredAgri
+      .slice(0, 6)
+      .map(({ item: a }) => {
+        const detailPairs = Object.entries(a.details || {})
+          .slice(0, 2)
+          .map(([k, v]) => `${k}: ${clipText(String(v), 70)}`)
+          .join(' | ');
+        return `- [${a.section.toUpperCase()} /agriculture/${a.section}] ${a.title}: ${clipText(a.summary, 140)}${detailPairs ? ` (${detailPairs})` : ''}`;
+      })
+      .join('\n');
+
+    const groqHistoryText = orderedRecent
+      .slice(-4)
+      .map((m) => {
+        const cleanContent = historyTrMap[m.content] || m.content;
+        return `${m.role === 'user' ? 'Farmer' : 'Assistant'}: ${clipText(cleanContent, 400)}`;
+      })
+      .join('\n');
+
+    const groqPromptContent = groqHistoryText
+      ? `Previous conversation:\n${groqHistoryText}\n\nFarmer: ${clipText(message.trim(), 1200)}`
+      : `Farmer: ${clipText(message.trim(), 1200)}`;
+
+    const groqSystem = `You are the AI & Voice Assistant for the "KRISHI SANGRAH" agricultural platform.
+LANGUAGE RULE:
+The selected website language is ${langLabel}.
+1. Write 100% of "reply" and 100% of every "links[].label" strictly and naturally in ${langLabel} (warm, clear farmer-friendly tone).
+2. NEVER output English sentences, UI/tool names, or English words in parentheses; translate all farming/platform terms into ${langLabel}. Keep ONLY official acronyms (PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC, NPK, pH, GPS) and .gov.in URLs. Put ASCII routes ONLY inside "links[].path", never in "reply".
+3. NEVER mix unrelated regional scripts/languages.
+GROUNDING RULES:
+- Use ONLY the verified data below. Do NOT invent amounts, subsidies, or URLs.
+- If a topic is missing from records, state so in ${langLabel} and refer to myscheme.gov.in, agricoop.gov.in, or nearest KVK/CSC.
+- Remind users that final scheme eligibility is decided by the concerned government department.
+- Include 1 to 4 exact matching internal routes in "links".
+
+${profileContext}
+
+PAGES:
+${groqPagesContext}
+
+TOP SCHEMES (${allSchemes.length} total):
+${groqDetailedSchemes.join('\n')}
+OTHER SCHEMES:
+${groqCompactSchemes.join('\n')}
+
+AGRI GUIDES (${allAgri.length} total):
+${groqAgriContext}
 
 OUTPUT FORMAT (STRICT JSON):
-Return ONLY a valid JSON object with exact keys:
+Return ONLY valid JSON:
 {
-  "reply": "<Helpful, accurate farmer-friendly answer written 100% in ${langLabel}>",
+  "reply": "<Helpful answer written 100% in ${langLabel}>",
   "links": [{"label": "<Link text in ${langLabel}>", "path": "<Exact ASCII route from knowledge base>", "category": "<Category>"}]
 }`;
 
     let rawText = '';
     if (ai) {
-      try {
-        const response = await callModel('gemini-4-hydrogen', true);
-        rawText = response.text?.trim() || '';
-      } catch (firstErr) {
-        if (isGeminiRetryableError(firstErr)) {
-          try {
-            const fallbackRes = await callModel('gemini-3.1-flash-lite', false);
-            rawText = fallbackRes.text?.trim() || '';
-          } catch (secondErr) {
-            if (isGeminiRetryableError(secondErr)) {
-              if (hasGroq) {
-                try {
-                  rawText = (await callGroqJsonFallback(groqSystem, promptContent)) || '';
-                } catch (groqErr) {
-                  console.warn('Groq chat fallback failed, retrying Gemini Flash Lite:', groqErr);
-                  await new Promise((r) => setTimeout(r, 1500));
-                  const retryRes = await callModel('gemini-3.1-flash-lite', false);
-                  rawText = retryRes.text?.trim() || '';
-                }
-              } else {
-                await new Promise((r) => setTimeout(r, 1500));
-                const retryRes = await callModel('gemini-3.1-flash-lite', false);
-                rawText = retryRes.text?.trim() || '';
-              }
-            } else {
-              throw secondErr;
-            }
-          }
-        } else {
-          throw firstErr;
+      let lastGeminiErr: unknown = null;
+      if (isGeminiModelAvailable('gemini-4-hydrogen')) {
+        try {
+          const response = await callModel('gemini-4-hydrogen', true);
+          rawText = response.text?.trim() || '';
+        } catch (firstErr) {
+          markGeminiModelCooldown('gemini-4-hydrogen', firstErr);
+          if (!isGeminiRetryableError(firstErr)) throw firstErr;
+          lastGeminiErr = firstErr;
         }
       }
+
+      if (!rawText && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+        try {
+          const fallbackRes = await callModel('gemini-3.1-flash-lite', false);
+          rawText = fallbackRes.text?.trim() || '';
+        } catch (secondErr) {
+          markGeminiModelCooldown('gemini-3.1-flash-lite', secondErr);
+          if (!isGeminiRetryableError(secondErr)) throw secondErr;
+          lastGeminiErr = secondErr;
+        }
+      }
+
+      if (!rawText && hasGroq) {
+        try {
+          rawText = (await callGroqJsonFallback(groqSystem, groqPromptContent)) || '';
+        } catch (groqErr) {
+          console.warn('Groq chat fallback failed:', groqErr);
+        }
+      }
+
+      if (!rawText && lastGeminiErr) {
+        throw lastGeminiErr;
+      }
     } else {
-      rawText = (await callGroqJsonFallback(groqSystem, promptContent)) || '';
+      rawText = (await callGroqJsonFallback(groqSystem, groqPromptContent)) || '';
     }
 
     const allowedPaths = new Set([
