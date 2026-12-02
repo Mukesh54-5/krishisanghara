@@ -5206,6 +5206,31 @@ app.get('/api/chatbot/history', optionalAuth, async (req: AuthRequest, res) => {
   }
 });
 
+app.delete('/api/chatbot/history', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const sessionKey = String(req.query.sessionKey || 'default');
+    const convs = req.dbUser
+      ? await db
+          .select({ id: chatConversations.id })
+          .from(chatConversations)
+          .where(eq(chatConversations.userId, req.dbUser.id))
+      : await db
+          .select({ id: chatConversations.id })
+          .from(chatConversations)
+          .where(eq(chatConversations.sessionKey, sessionKey));
+
+    for (const conv of convs) {
+      await db.delete(chatMessages).where(eq(chatMessages.conversationId, conv.id));
+    }
+
+    res.json({ cleared: true });
+  } catch (error) {
+    console.error('Clear chatbot history error:', error);
+    res.status(500).json({ error: 'Failed to clear conversation history.' });
+  }
+});
+
 app.post('/api/chatbot/message', optionalAuth, async (req: AuthRequest, res) => {
   try {
     await ensureSeeded();

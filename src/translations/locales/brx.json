@@ -652,7 +652,10 @@
     "agriDetailsPrompt": "{{title}} ({{section}}) नि सोमोन्दै आबुं रोखोमनि फोरमायथि हो",
     "translateMsg": "सोलाय",
     "showOriginal": "गासैखौ दिन्थि",
-    "translatingMsg": "सोलायगासिनो..."
+    "translatingMsg": "सोलायगासिनो...",
+    "clearChatBtn": "चेट खोमोर",
+    "clearChatConfirm": "नों बे चेटखौ थारैनो खोमोरनो लुबैयो ना?",
+    "cancelBtn": "नेवसि"
   },
   "footer": {
     "aboutText": "रायजोआरि आरनथिफोर, खान्थिफोर आरो कृषि शिक्षाजों फामारफोरखौ हेफाजाब होग्रा मोनसे उदां फोरमायथि प्लेटफर्म।",

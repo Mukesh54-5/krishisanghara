@@ -14,6 +14,7 @@ import {
   Landmark,
   Sprout,
   Compass,
+  Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +29,7 @@ import {
   type SupportedPortalLang,
 } from '../translations/languages';
 import {
+  clearChatHistory,
   fetchChatHistory,
   refineVoiceTranscript,
   searchWebsite,
@@ -139,6 +141,8 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearingChat, setClearingChat] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionKey] = useState(getOrCreateSessionKey);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -892,6 +896,47 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     startBrowserRecognition(getSpeechLocale(currentLang), true);
   };
 
+  useEffect(() => {
+    if (!confirmClearOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && !clearingChat) {
+        setConfirmClearOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmClearOpen, clearingChat]);
+
+  const handleConfirmClearChat = async () => {
+    if (clearingChat) return;
+    setClearingChat(true);
+    setError(null);
+    stopVoiceCapture();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setSpeakingIdx(null);
+    }
+    try {
+      await clearChatHistory(sessionKey, token);
+      if (!isMountedRef.current) return;
+      setMessages([]);
+      setMsgTranslations({});
+      setShowTranslatedMsg({});
+      setInput('');
+      setVoiceFeedback(null);
+      setConfirmClearOpen(false);
+    } catch {
+      if (isMountedRef.current) {
+        setError(t('chatbot.reachError'));
+        setConfirmClearOpen(false);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setClearingChat(false);
+      }
+    }
+  };
+
   const navigateToPath = (path: string) => {
     navigate(path);
     if (!embedded) setOpen(false);
@@ -904,13 +949,13 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
 
   const chatBody = (
     <div
-      className={`flex flex-col bg-white border border-[#E5E7EB] overflow-hidden ${
+      className={`relative flex flex-col bg-white border border-[#E5E7EB] overflow-hidden ${
         embedded
           ? 'rounded-xl h-[600px] w-full'
           : 'rounded-xl shadow-2xl w-[94vw] sm:w-[430px] h-[560px]'
       }`}
     >
-      {/* Header with Chatbot Icon & Voice Reply Toggle */}
+      {/* Header with Chatbot Icon, Clear Chat & Voice Reply Toggle */}
       <div className="bg-[#17613A] text-white px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-10 h-10 rounded-full bg-white p-1 shrink-0 flex items-center justify-center shadow-sm">
@@ -925,6 +970,20 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {mode === 'chat' && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(true)}
+              disabled={messages.length === 0 || sending || clearingChat}
+              title={t('chatbot.clearChatBtn')}
+              aria-label={t('chatbot.clearChatBtn')}
+              className="px-2 py-1 rounded-lg hover:bg-[#207747] text-white/95 disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{t('chatbot.clearChatBtn')}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -1406,6 +1465,49 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                 )}
               </>
             ) : null}
+          </div>
+        </div>
+      )}
+
+      {confirmClearOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="chatbot-clear-confirm-msg"
+          onClick={() => {
+            if (!clearingChat) setConfirmClearOpen(false);
+          }}
+          className="absolute inset-0 z-20 bg-black/40 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs bg-white border border-[#E5E7EB] rounded-xl shadow-xl p-4"
+          >
+            <p
+              id="chatbot-clear-confirm-msg"
+              className="text-sm font-medium text-[#303030] leading-relaxed"
+            >
+              {t('chatbot.clearChatConfirm')}
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={() => setConfirmClearOpen(false)}
+                className="px-3 py-1.5 text-xs font-semibold text-[#303030] bg-[#F5F8F5] hover:bg-[#E5E7EB]/60 border border-[#E5E7EB] rounded-lg transition-colors disabled:opacity-50"
+              >
+                {t('chatbot.cancelBtn')}
+              </button>
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={() => void handleConfirmClearChat()}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {clearingChat && <Loader2 className="w-3 h-3 animate-spin" />}
+                <span>{t('chatbot.clearChatBtn')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

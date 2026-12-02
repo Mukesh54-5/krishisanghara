@@ -509,6 +509,20 @@ export async function fetchChatHistory(
   return data.messages || [];
 }
 
+export async function clearChatHistory(
+  sessionKey: string,
+  token?: string | null
+): Promise<void> {
+  const res = await fetch(`/api/chatbot/history?sessionKey=${encodeURIComponent(sessionKey)}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Failed to clear conversation history.');
+  }
+}
+
 export async function sendChatMessage(
   payload: { message: string; language: string; sessionKey: string },
   token?: string | null

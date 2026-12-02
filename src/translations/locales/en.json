@@ -652,7 +652,10 @@
     "agriDetailsPrompt": "Tell me complete details about {{title}} ({{section}})",
     "translateMsg": "Translate",
     "showOriginal": "Show Original",
-    "translatingMsg": "Translating..."
+    "translatingMsg": "Translating...",
+    "clearChatBtn": "Clear Chat",
+    "clearChatConfirm": "Are you sure you want to clear this chat?",
+    "cancelBtn": "Cancel"
   },
   "footer": {
     "aboutText": "An independent informational platform empowering farmers with verified government scheme guidance, preliminary eligibility tools, and agricultural education.",

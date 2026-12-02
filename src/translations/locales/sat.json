@@ -652,7 +652,10 @@
     "agriDetailsPrompt": "{{title}} ({{section}}) बाबोत ते जोतो काथा लाइ मे",
     "translateMsg": "अनुवाद करु",
     "showOriginal": "मूल देखाउ",
-    "translatingMsg": "अनुवाद होराय..."
+    "translatingMsg": "अनुवाद होराय...",
+    "clearChatBtn": "चैट साफाय मे",
+    "clearChatConfirm": "चेद आम सारि गे नोवा चैट साफाय सनायेद मेया?",
+    "cancelBtn": "बातिल मे"
   },
   "footer": {
     "aboutText": "ᱢᱤᱫᱴᱟᱹᱝ ᱯᱷᱩᱨᱜᱟᱹᱞ ᱯᱷᱚᱨᱚᱢ ᱡᱟᱦᱟᱸᱭ ᱫᱚ ᱪᱟᱹᱥᱤ ᱠᱚ ᱥᱚᱨᱠᱟᱨᱤ ᱥᱠᱤᱢ, ᱮᱛᱚᱦᱚᱵ ᱥᱮᱞᱮᱫᱚᱜ ᱴᱩᱞ ᱟᱨ ᱪᱟᱥ ᱟᱵᱟᱫᱽ ᱨᱮᱱᱟᱜ ᱥᱮᱪᱮᱫ ᱮᱢ ᱠᱟᱛᱮ ᱠᱚ ᱠᱮᱴᱮᱡ ᱮᱫ ᱠᱚᱣᱟ",
