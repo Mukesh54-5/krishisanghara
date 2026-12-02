@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2 } from 'lucide-react';
 import { TranslatedText } from '../context/DynamicTranslationContext';
@@ -12,17 +12,28 @@ export const ContactPage: React.FC = () => {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [successToast, setSuccessToast] = useState<{ id: number; message: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!successToast) return;
+    const timer = window.setTimeout(() => {
+      setSuccessToast(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [successToast]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setSuccessMsg(null);
+    setSuccessToast(null);
     setErrorMsg(null);
     try {
-      const res = await sendContactMessage({ name, email, phone, subject, message });
-      setSuccessMsg(res.message || t('contactPage.successDefault'));
+      await sendContactMessage({ name, email, phone, subject, message });
+      setSuccessToast({
+        id: Date.now(),
+        message: t('contactPage.successDefault'),
+      });
       setName('');
       setEmail('');
       setPhone('');
@@ -37,6 +48,26 @@ export const ContactPage: React.FC = () => {
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-7 sm:py-8">
+      {successToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 end-4 sm:end-6 z-50 w-[calc(100vw-2rem)] max-w-md bg-white border-2 border-[#207747] shadow-xl rounded-xl p-4 pe-10 flex items-start gap-3"
+        >
+          <CheckCircle2 className="w-5 h-5 text-[#17613A] shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-sm font-semibold text-[#17613A] leading-snug">
+            {successToast.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => setSuccessToast(null)}
+            aria-label={t('common.dismiss')}
+            className="absolute top-2 end-2 w-7 h-7 inline-flex items-center justify-center rounded-md text-[#303030]/70 hover:text-[#17613A] hover:bg-[#F5F8F5] text-sm font-bold leading-none transition-colors"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#17613A]">
           {t('contactPage.title')}
@@ -51,15 +82,6 @@ export const ContactPage: React.FC = () => {
         className="bg-white border border-[#E5E7EB] rounded-xl p-6 sm:p-7 space-y-5"
       >
         <h2 className="text-lg font-bold text-[#17613A]">{t('contactPage.formTitle')}</h2>
-
-        {successMsg && (
-          <div className="bg-[#F5F8F5] border border-[#207747]/40 text-[#17613A] text-sm rounded p-3 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>
-              <TranslatedText text={successMsg} />
-            </span>
-          </div>
-        )}
 
         {errorMsg && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded p-3">

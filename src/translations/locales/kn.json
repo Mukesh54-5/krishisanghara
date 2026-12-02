@@ -178,7 +178,7 @@
     "submitBtn": "ಸಂದೇಶ ಕಳುಹಿಸಿ",
     "sendingBtn": "ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...",
     "errorFallback": "ಸಂದೇಶ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
-    "successDefault": "ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಸಂದೇಶವನ್ನು ಸ್ವೀಕರಿಸಲಾಗಿದೆ."
+    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
   },
   "auth": {
     "protectedAdmin": "ಸಂರಕ್ಷಿತ ಆಡಳಿತ",

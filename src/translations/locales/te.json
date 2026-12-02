@@ -178,7 +178,7 @@
     "submitBtn": "సందేశం పంపండి",
     "sendingBtn": "పంపుతోంది...",
     "errorFallback": "సందేశం పంపలేకపోయాము.",
-    "successDefault": "ధన్యవాదాలు! మీ సందేశం మాకు అందింది."
+    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
   },
   "auth": {
     "protectedAdmin": "నిర్వాహక విభాగం (అడ్మినిస్ట్రేషన్)",

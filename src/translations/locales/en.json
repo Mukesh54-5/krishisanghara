@@ -178,7 +178,7 @@
     "submitBtn": "Send Message",
     "sendingBtn": "Sending...",
     "errorFallback": "Unable to send message.",
-    "successDefault": "Thank you! Your message has been received."
+    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
   },
   "auth": {
     "protectedAdmin": "Protected Administration",

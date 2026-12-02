@@ -178,7 +178,7 @@
     "submitBtn": "বার্তা পাঠান",
     "sendingBtn": "পাঠানো হচ্ছে...",
     "errorFallback": "বার্তা পাঠানো সম্ভব হয়নি।",
-    "successDefault": "ধন্যবাদ! আপনার বার্তাটি আমরা পেয়েছি।"
+    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
   },
   "auth": {
     "protectedAdmin": "প্রোটেক্টেড অ্যাডমিনিস্ট্রেশন",

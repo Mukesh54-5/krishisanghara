@@ -178,7 +178,7 @@
     "submitBtn": "செய்தியை அனுப்பு",
     "sendingBtn": "அனுப்பப்படுகிறது...",
     "errorFallback": "செய்தியை அனுப்ப முடியவில்லை.",
-    "successDefault": "நன்றி! உங்கள் செய்தி எங்களுக்குக் கிடைத்துவிட்டது."
+    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
   },
   "auth": {
     "protectedAdmin": "பாதுகாக்கப்பட்ட நிர்வாகம்",
