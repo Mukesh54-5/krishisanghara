@@ -19,7 +19,7 @@
     "openOfficialPortal": "आधिकारिक पोर्टल खोलें",
     "items": {
       "pm-kisan": {
-        "shortName": "पीएम-किसान (PM-KISAN)",
+        "shortName": "पीएम-किसान",
         "highlight": "₹6,000/वर्ष प्रत्यक्ष आय सहायता"
       },
       "pmfby": {
@@ -109,7 +109,7 @@
     "welcomeImageAlt": "धूप से भरे खेत में स्वस्थ हरी फसल की जांच करते भारतीय किसान",
     "searchHeading": "सरकारी योजनाएं खोजें",
     "searchSubheading": "नाम, श्रेणी या लाभ के अनुसार सत्यापित कृषि सहायता योजनाएं खोजें।",
-    "searchPlaceholder": "योजना खोजें (जैसे PM-KISAN, फसल बीमा, सोलर पंप, KCC)...",
+    "searchPlaceholder": "योजना खोजें (जैसे पीएम-किसान, फसल बीमा, सोलर पंप, KCC)...",
     "searchButton": "योजना खोजें",
     "popularHeading": "लोकप्रिय सरकारी योजनाएं",
     "popularSubheading": "अंतिम आवेदन के लिए आधिकारिक सरकारी पोर्टल लिंक के साथ सत्यापित सारांश।",
@@ -443,7 +443,7 @@
     "inquiriesTab": "पूछताछ ({{count}})",
     "addSchemeTitle": "सरकारी योजना जोड़ें",
     "schemeNamePlaceholder": "योजना का पूरा नाम",
-    "shortNamePlaceholder": "संक्षिप्त नाम (जैसे PM-KISAN)",
+    "shortNamePlaceholder": "संक्षिप्त नाम (जैसे पीएम-किसान)",
     "govLevelAria": "सरकार का स्तर",
     "stateNameAria": "राज्य का नाम",
     "categoryPlaceholder": "श्रेणी",

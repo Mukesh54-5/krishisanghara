@@ -25,6 +25,7 @@ import {
   hasTargetRegionalScript,
   hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
+  localizePmKisanInText,
   NON_ENGLISH_SCRIPT_RE,
   type SupportedPortalLang,
 } from '../translations/languages';
@@ -93,7 +94,7 @@ function getSpeechLocale(lang: string): string {
   return getLanguageMeta(lang).speechLocale;
 }
 
-const KNOWN_ACRONYM_RE = /^(PM-?KISAN|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|PKVY|NFSM|NMSA|RKVY|SMAM|SHC)$/i;
+const KNOWN_ACRONYM_RE = /^(PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|PKVY|NFSM|NMSA|RKVY|SMAM|SHC)$/i;
 
 function messageNeedsTranslation(text: string, targetLang: SupportedPortalLang): boolean {
   const clean = text.trim();
@@ -268,7 +269,7 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       if (needsContent) {
         const hit = tr(msg.content);
         if (hit !== msg.content && !hasWrongIndianScript(hit, currentLang)) {
-          contentVal = hit;
+          contentVal = localizePmKisanInText(hit, currentLang);
         } else {
           missingSet.add(msg.content);
           missingHere = true;
@@ -278,11 +279,11 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       const linksObj: Record<string, string> = {};
       for (const lbl of linkLabels) {
         if (!messageNeedsTranslation(lbl, currentLang)) {
-          linksObj[lbl] = lbl;
+          linksObj[lbl] = localizePmKisanInText(lbl, currentLang);
         } else {
           const hit = tr(lbl);
           if (hit !== lbl && !hasWrongIndianScript(hit, currentLang)) {
-            linksObj[lbl] = hit;
+            linksObj[lbl] = localizePmKisanInText(hit, currentLang);
           } else {
             linksObj[lbl] = lbl;
             missingSet.add(lbl);
@@ -330,13 +331,17 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
           if (!needsContent && !needsLinks) return;
 
           const rawContent = needsContent ? resMap[msg.content] || msg.content : msg.content;
-          const translatedContent = !hasWrongIndianScript(rawContent, currentLang)
-            ? rawContent
-            : msg.content;
+          const translatedContent = localizePmKisanInText(
+            !hasWrongIndianScript(rawContent, currentLang) ? rawContent : msg.content,
+            currentLang
+          );
           const linkMap: Record<string, string> = {};
           for (const lbl of linkLabels) {
             const rawLbl = messageNeedsTranslation(lbl, currentLang) ? resMap[lbl] || lbl : lbl;
-            linkMap[lbl] = !hasWrongIndianScript(rawLbl, currentLang) ? rawLbl : lbl;
+            linkMap[lbl] = localizePmKisanInText(
+              !hasWrongIndianScript(rawLbl, currentLang) ? rawLbl : lbl,
+              currentLang
+            );
           }
           asyncEntries[idx] = { content: translatedContent, links: linkMap };
           asyncShowUpdates[toggleKey] = true;
@@ -944,7 +949,9 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
 
   const rawQuickPrompts = t('chatbot.quickPrompts', { returnObjects: true });
   const quickPrompts = Array.isArray(rawQuickPrompts)
-    ? rawQuickPrompts.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    ? rawQuickPrompts
+        .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+        .map((q) => localizePmKisanInText(q, currentLang))
     : [];
 
   const chatBody = (
@@ -1113,7 +1120,10 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
               const translatedEntry = showTranslatedMsg[toggleKey]
                 ? msgTranslations[i]?.[currentLang]
                 : undefined;
-              const displayedContent = translatedEntry ? translatedEntry.content : msg.content;
+              const displayedContent = localizePmKisanInText(
+                translatedEntry ? translatedEntry.content : msg.content,
+                currentLang
+              );
 
               return (
                 <div
@@ -1162,8 +1172,10 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                     {msg.role === 'assistant' && msg.links && msg.links.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {msg.links.map((lnk, linkIdx) => {
-                          const displayedLabel =
-                            translatedEntry?.links[lnk.label] || tr(lnk.label);
+                          const displayedLabel = localizePmKisanInText(
+                            translatedEntry?.links[lnk.label] || tr(lnk.label),
+                            currentLang
+                          );
                           return (
                             <button
                               key={`${lnk.path}-${linkIdx}`}

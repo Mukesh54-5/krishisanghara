@@ -16,6 +16,7 @@ import {
 import { registerBeforeLanguageChange } from '../translations/i18n';
 import {
   hasWrongIndianScript,
+  localizePmKisanInText,
   NON_ENGLISH_SCRIPT_RE,
   normalizePortalLangCode,
   SUPPORTED_LANG_CODES,
@@ -91,7 +92,7 @@ function loadStoredTranslations(lang: SupportedPortalLang): Record<string, strin
     const cleaned: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, lang)) {
-        cleaned[k] = v;
+        cleaned[k] = localizePmKisanInText(v, lang);
       }
     }
     return cleaned;
@@ -132,7 +133,7 @@ export function prefetchDynamicBundleToStorage(lang: SupportedPortalLang): Promi
     const cleanEntries: Record<string, string> = {};
     for (const [k, v] of Object.entries(bundleMap)) {
       if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, lang)) {
-        cleanEntries[k] = v;
+        cleanEntries[k] = localizePmKisanInText(v, lang);
       }
     }
     if (Object.keys(cleanEntries).length > 0) {
@@ -221,8 +222,9 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
 
         for (const [k, v] of Object.entries(serverBundle)) {
           if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, targetLang)) {
-            if (merged[k] !== v) {
-              merged[k] = v;
+            const normalizedVal = localizePmKisanInText(v, targetLang);
+            if (merged[k] !== normalizedVal) {
+              merged[k] = normalizedVal;
               addedCount += 1;
             }
           }
@@ -367,7 +369,7 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         const validResult: Record<string, string> = {};
         for (const [k, v] of Object.entries(rawResult)) {
           if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, targetLang)) {
-            validResult[k] = v;
+            validResult[k] = localizePmKisanInText(v, targetLang);
           }
         }
         const entries = Object.entries(validResult);
@@ -485,7 +487,9 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         cacheByLang[lang]?.[text] ??
         cacheRef.current[lang]?.[text] ??
         getCachedDynamicBundleSync(lang)?.[text];
-      if (hit && !hasWrongIndianScript(hit, lang)) return hit;
+      if (hit && !hasWrongIndianScript(hit, lang)) {
+        return localizePmKisanInText(hit, lang);
+      }
       return text;
     },
     [lang, cacheByLang]

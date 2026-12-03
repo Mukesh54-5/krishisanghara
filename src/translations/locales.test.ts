@@ -6,6 +6,7 @@ import {
   SUPPORTED_LANG_CODES,
   hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
+  localizePmKisanInText,
   type SupportedPortalLang,
 } from './languages.ts';
 
@@ -54,6 +55,13 @@ test('all 20 locale bundles match en.json keys and contain zero wrong-script cha
         false,
         `Wrong script in ${lang}.json at "${k}": ${val}`
       );
+      if (lang !== 'en') {
+        assert.equal(
+          /\bPM\s*-\s*KISAN\b/i.test(val),
+          false,
+          `Untranslated PM-KISAN in ${lang}.json at "${k}": ${val}`
+        );
+      }
       if (lang !== 'en' && k.startsWith('chatbot.')) {
         assert.equal(
           hasUnwantedEnglishInRegionalText(val, lang as SupportedPortalLang),
@@ -72,13 +80,17 @@ test('all 20 locale bundles match en.json keys and contain zero wrong-script cha
   }
 });
 
-test('hasUnwantedEnglishInRegionalText catches mixed English while allowing acronyms and URLs', () => {
+test('hasUnwantedEnglishInRegionalText catches mixed English including PM-KISAN while allowing localized terms and URLs', () => {
   assert.equal(
     hasUnwantedEnglishInRegionalText('હવામાન અને છંટકાવ આયોજક (Weather & Spraying Planner) વિશે જાણો', 'gu'),
     true
   );
   assert.equal(
     hasUnwantedEnglishInRegionalText('PM-KISAN અને PMFBY યોજનાની માહિતી pmkisan.gov.in પર જુઓ', 'gu'),
+    true
+  );
+  assert.equal(
+    hasUnwantedEnglishInRegionalText('પીએમ-કિસાન અને PMFBY યોજનાની માહિતી pmkisan.gov.in પર જુઓ', 'gu'),
     false
   );
   assert.equal(
@@ -87,7 +99,34 @@ test('hasUnwantedEnglishInRegionalText catches mixed English while allowing acro
   );
 });
 
-test('pre-warmed dynamic translation snapshots contain zero wrong-script characters', () => {
+test('localizePmKisanInText localizes PM-KISAN cleanly while preserving official .gov.in URLs', () => {
+  assert.equal(
+    localizePmKisanInText('PM-KISAN योजना की जानकारी pmkisan.gov.in पर देखें।', 'hi'),
+    'पीएम-किसान योजना की जानकारी pmkisan.gov.in पर देखें।'
+  );
+  assert.equal(
+    localizePmKisanInText('ಪ್ರಧಾನ ಮಂತ್ರಿ ಕಿಸಾನ್ ಸಮ್ಮಾನ್ ನಿಧಿ (PM-KISAN) ಯೋಜನೆ', 'kn'),
+    'ಪ್ರಧಾನ ಮಂತ್ರಿ ಕಿಸಾನ್ ಸಮ್ಮಾನ್ ನಿಧಿ (ಪಿಎಂ-ಕಿಸಾನ್) ಯೋಜನೆ'
+  );
+  assert.equal(
+    localizePmKisanInText('ಪಿಎಂ-ಕಿಸಾನ್ (PM-KISAN) ಯೋಜನೆ', 'kn'),
+    'ಪಿಎಂ-ಕಿಸಾನ್ ಯೋಜನೆ'
+  );
+  assert.equal(
+    localizePmKisanInText('ಪಿಎಂ-ಕಿಸಾನ್ (ಪಿಎಂ-ಕಿಸಾನ್) ಯೋಜನೆ', 'kn'),
+    'ಪಿಎಂ-ಕಿಸಾನ್ ಯೋಜನೆ'
+  );
+  assert.equal(
+    localizePmKisanInText('కృషక్ ఒడిశా పోర్టల్ వెరిఫికేషన్‌తో PM-కిసాన్ పథకం', 'te'),
+    'కృషక్ ఒడిశా పోర్టల్ వెరిఫికేషన్‌తో పీఎం-కిసాన్ పథకం'
+  );
+  assert.equal(
+    localizePmKisanInText('PM-KISAN provides ₹6,000 per year.', 'en'),
+    'PM-KISAN provides ₹6,000 per year.'
+  );
+});
+
+test('pre-warmed dynamic translation snapshots contain zero wrong-script characters or untranslated PM-KISAN', () => {
   const dynamicDir = path.join(process.cwd(), 'data', 'dynamic-translations');
   if (!fs.existsSync(dynamicDir)) return;
 
@@ -104,6 +143,14 @@ test('pre-warmed dynamic translation snapshots contain zero wrong-script charact
           hasWrongIndianScript(tr, lang as SupportedPortalLang),
           false,
           `Wrong script in dynamic cache ${lang}.json for "${src}": ${tr}`
+        );
+        const withoutUrls = tr.replace(/https?:\/\/\S+|\b[a-z0-9.-]+\.(?:gov|nic|org|in)\b/gi, '');
+        assert.equal(
+          /\bPM\s*[-–]?\s*(?:KISAN|किसान|કિસાન|ಕಿಸಾನ್|కిసాన్|கிசான்|കിസാൻ|কিসান|কিষাণ|ਕਿਸਾਨ|କିଷାନ|କିସାନ)\b/i.test(
+            withoutUrls
+          ),
+          false,
+          `Untranslated PM-KISAN in dynamic cache ${lang}.json for "${src}": ${tr}`
         );
       }
     }

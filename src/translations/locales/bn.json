@@ -19,7 +19,7 @@
     "openOfficialPortal": "অফিসিয়াল পোর্টাল খুলুন",
     "items": {
       "pm-kisan": {
-        "shortName": "PM-KISAN (পিএম-কিসান)",
+        "shortName": "পিএম-কিসান",
         "highlight": "₹৬,০০০/বছর সরাসরি আয় সহায়তা"
       },
       "pmfby": {
@@ -109,7 +109,7 @@
     "welcomeImageAlt": "সূর্যালোকে সবুজ ফসলের ক্ষেত পরীক্ষা করছেন ভারতীয় কৃষক",
     "searchHeading": "সরকারি প্রকল্পগুলি অনুসন্ধান করুন",
     "searchSubheading": "নাম, বিভাগ বা সুবিধা অনুযায়ী কেন্দ্রীয় সরকারের যাচাইকৃত কৃষি সহায়তা প্রকল্পগুলি অনুসন্ধান করুন।",
-    "searchPlaceholder": "প্রকল্প অনুসন্ধান করুন (যেমন: পিএম-কিসান (PM-KISAN), শস্য বিমা, সোলার পাম্প, ক্রেডিট)...",
+    "searchPlaceholder": "প্রকল্প অনুসন্ধান করুন (যেমন: পিএম-কিসান, শস্য বিমা, সোলার পাম্প, ক্রেডিট)...",
     "searchButton": "প্রকল্প খুঁজুন",
     "popularHeading": "জনপ্রিয় সরকারি প্রকল্পসমূহ",
     "popularSubheading": "চূড়ান্ত আবেদনের জন্য সরাসরি সরকারি পোর্টালের সাথে যুক্ত যাচাইকৃত সারসংক্ষেপ।",
@@ -172,7 +172,7 @@
     "emailLabel": "ইমেল ঠিকানা *",
     "phoneLabel": "ফোন নম্বর (ঐচ্ছিক)",
     "subjectLabel": "বিষয় *",
-    "subjectPlaceholder": "উদাহরণস্বরূপ, PM-KISAN সম্পর্কে প্রশ্ন",
+    "subjectPlaceholder": "উদাহরণস্বরূপ, পিএম-কিসান সম্পর্কে প্রশ্ন",
     "messageLabel": "বার্তা *",
     "messagePlaceholder": "আপনার প্রশ্ন বা মতামত লিখুন...",
     "submitBtn": "বার্তা পাঠান",
@@ -443,7 +443,7 @@
     "inquiriesTab": "অনুসন্ধান ({{count}})",
     "addSchemeTitle": "সরকারি প্রকল্প যোগ করুন",
     "schemeNamePlaceholder": "প্রকল্পের সম্পূর্ণ নাম",
-    "shortNamePlaceholder": "সংক্ষিপ্ত নাম (যেমন: PM-KISAN)",
+    "shortNamePlaceholder": "সংক্ষিপ্ত নাম (যেমন: পিএম-কিসান)",
     "govLevelAria": "সরকারি স্তর",
     "stateNameAria": "রাজ্যের নাম",
     "categoryPlaceholder": "শ্রেণি",

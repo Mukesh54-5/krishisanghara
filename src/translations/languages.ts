@@ -294,7 +294,117 @@ export function hasTargetRegionalScript(text: string, targetLang: SupportedPorta
 }
 
 const ALLOWED_PORTAL_ENGLISH_TERMS_RE =
-  /\b(?:KRISHI|SANGRAH|PM-?KISAN|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|CSC|PKVY|NFSM|NMSA|RKVY|SMAM|SHC|NPK|DAP|SSP|MOP|FYM|INM|PHI|pH|UV|GPS|RTK|GIS|NDVI|IoT|AI|LED|OSM|OTP|SMS|ID|KV|HP|ha|mm|cm|kg|km|min|yr)\b/gi;
+  /\b(?:KRISHI|SANGRAH|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|CSC|PKVY|NFSM|NMSA|RKVY|SMAM|SHC|NPK|DAP|SSP|MOP|FYM|INM|PHI|pH|UV|GPS|RTK|GIS|NDVI|IoT|AI|LED|OSM|OTP|SMS|ID|KV|HP|ha|mm|cm|kg|km|min|yr)\b/gi;
+
+export const LOCALIZED_PM_KISAN_BY_LANG: Record<SupportedPortalLang, string> = {
+  en: 'PM-KISAN',
+  hi: 'पीएम-किसान',
+  mr: 'पीएम-किसान',
+  sa: 'पीएम-किसान',
+  kok: 'पीएम-किसान',
+  ks: 'पीएम-किसान',
+  brx: 'पीएम-किसान',
+  doi: 'पीएम-किसान',
+  sat: 'पीएम-किसान',
+  mai: 'पीएम-किसान',
+  gu: 'પીએમ-કિસાન',
+  kn: 'ಪಿಎಂ-ಕಿಸಾನ್',
+  te: 'పీఎం-కిసాన్',
+  ta: 'பிஎம்-கிசான்',
+  ml: 'പിഎം-കിസാൻ',
+  bn: 'পিএম-কিসান',
+  as: 'পিএম-কিষাণ',
+  mni: 'পিএম-কিষাণ',
+  pa: 'ਪੀਐਮ-ਕਿਸਾਨ',
+  or: 'ପିଏମ୍-କିଷାନ',
+};
+
+export function getLocalizedPmKisan(lang?: unknown): string {
+  const code = normalizePortalLangCode(lang);
+  return LOCALIZED_PM_KISAN_BY_LANG[code] || 'PM-KISAN';
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const MIXED_PM_KISAN_RE =
+  /\bPM\s*[-–]?\s*(?:KISAN|किसान|કિસાન|ಕಿಸಾನ್|కిసాన్|கிசான்|കിസാൻ|কিসান|কিষাণ|ਕਿਸਾਨ|କିଷାନ|କିସାନ)/gi;
+
+/**
+ * Replaces untranslated English "PM-KISAN" tokens (and mixed "PM-<regional>" hybrids) with the
+ * localized script name for `targetLang` while preserving URLs (such as pmkisan.gov.in), emails,
+ * and avoiding duplicated parentheticals.
+ */
+export function localizePmKisanInText(text: string, targetLang: SupportedPortalLang): string {
+  if (!text || targetLang === 'en') {
+    return text;
+  }
+
+  const localized = getLocalizedPmKisan(targetLang);
+  if (!MIXED_PM_KISAN_RE.test(text) && !text.includes(localized)) {
+    return text;
+  }
+  MIXED_PM_KISAN_RE.lastIndex = 0;
+  const protectedTokens: string[] = [];
+  const protect = (match: string) => {
+    const idx = protectedTokens.push(match) - 1;
+    return `\u0000PROT${idx}\u0000`;
+  };
+
+  let working = text
+    .replace(/https?:\/\/\S+/gi, protect)
+    .replace(/\b[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\b/gi, protect)
+    .replace(
+      /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gov\.in|nic\.in|org\.in|edu\.in|ac\.in|co\.in|com|org|in)\b/gi,
+      protect
+    )
+    .replace(/\{\{[^}]+\}\}/g, protect);
+
+  // Common regional variants already preceding or following "(PM-KISAN)"
+  const knownRegionalVariants = Array.from(
+    new Set([
+      ...Object.values(LOCALIZED_PM_KISAN_BY_LANG).filter((v) => v !== 'PM-KISAN'),
+      'পি এম-কিষাণ',
+      'পি.এম-কিষাণ',
+      'પી.એમ.-કિસાન',
+      'પીએમ-કિસાન',
+      'पी.एम.-किसान',
+      'पीएम किसान',
+      'ਪੀ.ਐੱਮ.-ਕਿਸਾਨ',
+      'ପିଏମ-କିସାନ',
+      'ପିଏମ୍-କିସାନ',
+      'பி.எம்-கிசான்',
+      'பி.எம்.-கிசான்',
+    ])
+  )
+    .map(escapeRegExp)
+    .join('|');
+
+  const mixedPattern =
+    'PM\\s*[-–]?\\s*(?:KISAN|किसान|કિસાન|ಕಿಸಾನ್|కిసాన్|கிசான்|കിസാൻ|কিসান|কিষাণ|ਕਿਸਾਨ|କିଷାନ|କିସାନ)';
+
+  // Collapse "पीएम-किसान (PM-KISAN)" -> "पीएम-किसान"
+  working = working.replace(
+    new RegExp(`(${knownRegionalVariants})\\s*\\(\\s*${mixedPattern}\\s*\\)`, 'gi'),
+    '$1'
+  );
+  // Collapse "PM-KISAN (पीएम-किसान)" -> "पीएम-किसान"
+  working = working.replace(
+    new RegExp(`\\b${mixedPattern}\\s*\\(\\s*(${knownRegionalVariants})\\s*\\)`, 'gi'),
+    '$1'
+  );
+  // Replace remaining standalone "PM-KISAN" or mixed "PM-<regional>" -> localized
+  working = working.replace(MIXED_PM_KISAN_RE, localized);
+
+  // Collapse any doubled localized parenthetical like "ಪಿಎಂ-ಕಿಸಾನ್ (ಪಿಎಂ-ಕಿಸಾನ್)" -> "ಪಿಎಂ-ಕಿಸಾನ್"
+  working = working.replace(
+    new RegExp(`(${escapeRegExp(localized)})\\s*\\(\\s*${escapeRegExp(localized)}\\s*\\)`, 'g'),
+    '$1'
+  );
+
+  return working.replace(/\u0000PROT(\d+)\u0000/g, (_, idxStr) => protectedTokens[Number(idxStr)] || '');
+}
 
 /**
  * Returns true if a non-English regional string still contains unnecessary English words or phrases
