@@ -73,6 +73,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
   const reportRef = useRef<WeatherReport | null>(null);
   reportRef.current = report;
   const loadedLocationRef = useRef<string | null>(null);
+  const fetchSeqRef = useRef(0);
 
   const loadWeather = useCallback(
     async (
@@ -80,6 +81,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
       langOverride?: string,
       silent = false
     ) => {
+      const seq = ++fetchSeqRef.current;
       if (!silent) {
         setLoading(true);
       }
@@ -90,15 +92,17 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
           ...params,
           lang: langOverride || currentLang,
         });
-        setReport(data);
+        if (seq === fetchSeqRef.current) {
+          setReport(data);
+        }
       } catch (err) {
-        if (!silent) {
+        if (seq === fetchSeqRef.current && !silent) {
           setErrorMsg(
             err instanceof Error ? err.message : t('weather.fetchError')
           );
         }
       } finally {
-        if (!silent) {
+        if (seq === fetchSeqRef.current && !silent) {
           setLoading(false);
         }
       }
@@ -115,13 +119,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
     }
     const existing = reportRef.current;
     if (!existing) return;
-    // If existing report already uses pure English strings, DynamicTranslationContext translates all fields cleanly with 0 network latency.
-    const hasNonAsciiTelemetry = Boolean(
-      existing.current?.conditionText && /[^\x00-\x7F]/.test(existing.current.conditionText)
-    );
-    if (hasNonAsciiTelemetry) {
-      void loadWeather(lastQueryRef.current, currentLang, true);
-    }
+    void loadWeather(lastQueryRef.current, currentLang, true);
   }, [defaultLocation, currentLang, loadWeather]);
 
   const weatherDynamicTexts = useMemo(() => {
@@ -131,6 +129,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
       report.current.conditionText,
       report.current.windDirection,
       ...(report.advisories ?? []).flatMap((a) => [a.activity, a.guidance]),
+      ...(report.hourly ?? []).map((h) => h?.conditionText),
       ...(report.daily ?? []).flatMap((d) => [d?.conditionText, d?.dayName, d?.dateLabel]),
     ];
   }, [report]);
@@ -483,7 +482,10 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                   <span>{t('weather.farmLocationMap')}</span>
                 </h3>
                 <p className="text-xs text-[#303030]/75 tabular-nums">
-                  {tr(report.locationName)} ({report.latitude.toFixed(4)}°N, {report.longitude.toFixed(4)}°E)
+                  {tr(report.locationName)} ({Math.abs(report.latitude).toFixed(4)}°
+                  {report.latitude >= 0 ? t('agriMap.northShort') : t('agriMap.southShort')},{' '}
+                  {Math.abs(report.longitude).toFixed(4)}°
+                  {report.longitude >= 0 ? t('agriMap.eastShort') : t('agriMap.westShort')})
                 </p>
               </div>
               <Link

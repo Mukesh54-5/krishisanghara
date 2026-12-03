@@ -294,7 +294,7 @@ export function hasTargetRegionalScript(text: string, targetLang: SupportedPorta
 }
 
 const ALLOWED_PORTAL_ENGLISH_TERMS_RE =
-  /\b(?:KRISHI|SANGRAH|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|CSC|PKVY|NFSM|NMSA|RKVY|SMAM|SHC|NPK|DAP|SSP|MOP|FYM|INM|PHI|pH|UV|GPS|RTK|GIS|NDVI|IoT|AI|LED|OSM|OTP|SMS|ID|KV|HP|ha|mm|cm|kg|km|min|yr)\b/gi;
+  /\b(?:KRISHI|SANGRAH|PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|KVK|CSC|PKVY|NFSM|NMSA|RKVY|SMAM|SHC|NPK|DAP|SSP|MOP|FYM|INM|PHI|pH|UV|GPS|RTK|GIS|NDVI|IoT|AI|LED|OTP|SMS|ID|KV|HP|ha|mm|cm|kg|km|min|yr)\b/gi;
 
 export const LOCALIZED_PM_KISAN_BY_LANG: Record<SupportedPortalLang, string> = {
   en: 'PM-KISAN',
@@ -324,12 +324,59 @@ export function getLocalizedPmKisan(lang?: unknown): string {
   return LOCALIZED_PM_KISAN_BY_LANG[code] || 'PM-KISAN';
 }
 
+export const LOCALIZED_APMC_BY_LANG: Record<SupportedPortalLang, string> = {
+  en: 'APMC',
+  hi: 'कृषि उपज मंडी समिति',
+  mr: 'कृषी उत्पन्न बाजार समिती',
+  sa: 'कृष्युत्पादविपणनसमितिः',
+  kok: 'कृषी उत्पन्न बाजार समिती',
+  ks: 'कृषि उपज मंडी समिति',
+  brx: 'आबाद दिहुनथाय बाजार समिति',
+  doi: 'कृषि उपज मंडी समिति',
+  sat: 'चास आरजाव हाट समिति',
+  mai: 'कृषि उपज मंडी समिति',
+  gu: 'ખેતીવાડી ઉત્પન્ન બજાર સમિતિ',
+  kn: 'ಕೃಷಿ ಉತ್ಪನ್ನ ಮಾರುಕಟ್ಟೆ ಸಮಿತಿ',
+  te: 'వ్యవసాయ ఉత్పత్తుల మార్కెట్ కమిటీ',
+  ta: 'வேளாண் விளைபொருள் சந்தைக் குழு',
+  ml: 'കാർഷിക ഉൽപ്പന്ന വിപണന സമിതി',
+  bn: 'কৃষিপণ্য বিপণন সমিতি',
+  as: 'কৃষি উৎপাদিত সামগ্ৰী বজাৰ সমিতি',
+  mni: 'কৃষি পোত্থোক কৈথেল সমিতি',
+  pa: 'ਖੇਤੀਬਾੜੀ ਉਪਜ ਮੰਡੀ ਕਮੇਟੀ',
+  or: 'କୃଷି ଉତ୍ପାଦନ ବଜାର କମିଟି',
+};
+
+export function getLocalizedApmc(lang?: unknown): string {
+  const code = normalizePortalLangCode(lang);
+  return LOCALIZED_APMC_BY_LANG[code] || 'APMC';
+}
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 const MIXED_PM_KISAN_RE =
   /\bPM\s*[-–]?\s*(?:KISAN|किसान|કિસાન|ಕಿಸಾನ್|కిసాన్|கிசான்|കിസാൻ|কিসান|কিষাণ|ਕਿਸਾਨ|କିଷାନ|କିସାନ)/gi;
+
+const ENGLISH_APMC_TOKEN_RE =
+  /\b(?:Agricultural\s+Produce\s+Market(?:ing)?\s+Committees?|A\.?\s*P\.?\s*M\.?\s*C\.?(?:'?s)?)\b/gi;
+
+const PHONETIC_APMC_VARIANTS = [
+  'ए\\.?\\s*पी\\.?\\s*एम\\.?\\s*सी\\.?',
+  'एपिएमसि',
+  'ಎ\\.?\\s*ಪಿ\\.?\\s*ಎಂ\\.?\\s*ಸಿ\\.?',
+  'ఏ\\.?\\s*పీ\\.?\\s*ఎం\\.?\\s*సీ\\.?',
+  'ஏ\\.?\\s*பி\\.?\\s*எம்\\.?\\s*சி\\.?',
+  'എ\\.?\\s*പി\\.?\\s*എം\\.?\\s*സി\\.?',
+  'એ\\.?\\s*પી\\.?\\s*એમ\\.?\\s*સી\\.?',
+  'এ\\.?\\s*পি\\.?\\s*এম\\.?\\s*সি\\.?',
+  'এ\\.?\\s*পি\\.?\\s*এম\\.?\\s*চি\\.?',
+  'ਏ\\.?\\s*ਪੀ\\.?\\s*ਐਮ\\.?\\s*ਸੀ\\.?',
+  'ਏ\\.?\\s*ਪੀ\\.?\\s*ਐੱਮ\\.?\\s*ਸੀ\\.?',
+  'ଏ\\.?\\s*ପି\\.?\\s*ଏମ୍\\.?\\s*ସି\\.?',
+  'ଏପିଏମ୍\u200cସି',
+];
 
 /**
  * Replaces untranslated English "PM-KISAN" tokens (and mixed "PM-<regional>" hybrids) with the
@@ -404,6 +451,99 @@ export function localizePmKisanInText(text: string, targetLang: SupportedPortalL
   );
 
   return working.replace(/\u0000PROT(\d+)\u0000/g, (_, idxStr) => protectedTokens[Number(idxStr)] || '');
+}
+
+/**
+ * Replaces untranslated English "APMC", "Agricultural Produce Market Committee", parenthetical "(APMC)",
+ * and phonetic transliterations (such as "एपीएमसी", "ಎಪಿಎಂಸಿ") with the consistent expanded localized
+ * APMC term for `targetLang` while preserving URLs, emails, and template placeholders.
+ */
+export function localizeApmcInText(text: string, targetLang: SupportedPortalLang): string {
+  if (!text || targetLang === 'en') {
+    return text;
+  }
+
+  const localized = getLocalizedApmc(targetLang);
+  const phoneticPattern = PHONETIC_APMC_VARIANTS.join('|');
+  const apmcCheckRe = new RegExp(
+    `(?:\\b(?:Agricultural\\s+Produce\\s+Market(?:ing)?\\s+Committees?|A\\.?\\s*P\\.?\\s*M\\.?\\s*C\\.?(?:'?s)?)\\b|${phoneticPattern})`,
+    'i'
+  );
+  if (!apmcCheckRe.test(text) && !text.includes(localized)) {
+    return text;
+  }
+
+  const protectedTokens: string[] = [];
+  const protect = (match: string) => {
+    const idx = protectedTokens.push(match) - 1;
+    return `\u0000APMC${idx}\u0000`;
+  };
+
+  let working = text
+    .replace(/https?:\/\/\S+/gi, protect)
+    .replace(/\b[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\b/gi, protect)
+    .replace(
+      /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gov\.in|nic\.in|org\.in|edu\.in|ac\.in|co\.in|com|org|in)\b/gi,
+      protect
+    )
+    .replace(/\{\{[^}]+\}\}/g, protect);
+
+  const regionalAlternation = Array.from(
+    new Set([
+      ...Object.values(LOCALIZED_APMC_BY_LANG).filter((v) => v !== 'APMC'),
+      'कृषि उपज मंडी',
+      'कृषी उत्पन्न बाजार',
+      'ಕೃಷಿ ಉತ್ಪನ್ನ ಮಾರುಕಟ್ಟೆ',
+      'వ్యవసాయ ఉత్పత్తుల మార్కెట్',
+      'வேளாண் விளைபொருள் சந்தை',
+      'കാർഷിക ഉൽപ്പന്ന വിപണന',
+      'ખેતીવાડી ઉત્પન્ન બજાર',
+      'কৃষিপণ্য বিপণন',
+      'ਖੇਤੀਬਾੜੀ ਉਪਜ ਮੰਡੀ',
+      'କୃଷି ଉତ୍ପାଦନ ବଜାର',
+    ])
+  )
+    .map(escapeRegExp)
+    .join('|');
+
+  const engPattern =
+    "(?:Agricultural\\s+Produce\\s+Market(?:ing)?\\s+Committees?|A\\.?\\s*P\\.?\\s*M\\.?\\s*C\\.?(?:'?s)?)";
+
+  // Collapse "<localized/regional> (APMC)" or "<localized/regional> (Agricultural Produce Market Committee)"
+  working = working.replace(
+    new RegExp(`(${regionalAlternation})\\s*\\(\\s*${engPattern}\\s*\\)`, 'gi'),
+    '$1'
+  );
+  // Collapse "<phonetic> (APMC)" -> localized
+  working = working.replace(
+    new RegExp(`(?:${phoneticPattern})\\s*\\(\\s*${engPattern}\\s*\\)`, 'gi'),
+    localized
+  );
+  // Collapse "APMC (<localized/regional>)" -> "$1"
+  working = working.replace(
+    new RegExp(`\\b${engPattern}\\s*\\(\\s*(${regionalAlternation})\\s*\\)`, 'gi'),
+    '$1'
+  );
+  // Remove standalone parenthetical "(APMC)" anywhere
+  working = working.replace(new RegExp(`\\s*\\(\\s*${engPattern}\\s*\\)`, 'gi'), '');
+  // Replace expanded English & acronym APMC -> localized
+  working = working.replace(ENGLISH_APMC_TOKEN_RE, localized);
+  // Replace raw phonetic transliterations -> localized
+  working = working.replace(new RegExp(phoneticPattern, 'g'), localized);
+  // Collapse any doubled localized parenthetical
+  working = working.replace(
+    new RegExp(`(${escapeRegExp(localized)})\\s*\\(\\s*${escapeRegExp(localized)}\\s*\\)`, 'g'),
+    '$1'
+  );
+
+  return working.replace(/\u0000APMC(\d+)\u0000/g, (_, idxStr) => protectedTokens[Number(idxStr)] || '');
+}
+
+export function localizePortalTermsInText(text: string, targetLang: SupportedPortalLang): string {
+  if (!text || targetLang === 'en') {
+    return text;
+  }
+  return localizeApmcInText(localizePmKisanInText(text, targetLang), targetLang);
 }
 
 /**

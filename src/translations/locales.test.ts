@@ -6,7 +6,9 @@ import {
   SUPPORTED_LANG_CODES,
   hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
+  localizeApmcInText,
   localizePmKisanInText,
+  localizePortalTermsInText,
   type SupportedPortalLang,
 } from './languages.ts';
 
@@ -28,6 +30,9 @@ function collectLeafStrings(obj: unknown, prefix = '', out: Record<string, strin
   }
   return out;
 }
+
+const APMC_LEAK_RE =
+  /(?:\b(?:Agricultural\s+Produce\s+Market(?:ing)?\s+Committee|A\.?\s*P\.?\s*M\.?\s*C\.?)\b|ए\.?\s*पी\.?\s*एम\.?\s*सी\.?|एपिएमसि|ಎ\.?\s*ಪಿ\.?\s*ಎಂ\.?\s*ಸಿ\.?|ఏ\.?\s*పీ\.?\s*ఎం\.?\s*సీ\.?|ஏ\.?\s*பி\.?\s*எம்\.?\s*சி\.?|എ\.?\s*പി\.?\s*എം\.?\s*സി\.?|એ\.?\s*પી\.?\s*એમ\.?\s*સી\.?|এ\.?\s*পি\.?\s*এম\.?\s*সি\.?|এ\.?\s*পি\.?\s*এম\.?\s*চি\.?|ਏ\.?\s*ਪੀ\.?\s*ਐਮ\.?\s*ਸੀ\.?|ਏ\.?\s*ਪੀ\.?\s*ਐੱਮ\.?\s*ਸੀ\.?|ଏ\.?\s*ପି\.?\s*ଏମ୍\.?\s*ସି\.?|ଏପିଏମ୍‌ସି)/i;
 
 test('all 20 locale bundles match en.json keys and contain zero wrong-script characters', () => {
   const localesDir = path.join(process.cwd(), 'src', 'translations', 'locales');
@@ -61,12 +66,10 @@ test('all 20 locale bundles match en.json keys and contain zero wrong-script cha
           false,
           `Untranslated PM-KISAN in ${lang}.json at "${k}": ${val}`
         );
-      }
-      if (lang !== 'en' && k.startsWith('chatbot.')) {
         assert.equal(
-          hasUnwantedEnglishInRegionalText(val, lang as SupportedPortalLang),
+          APMC_LEAK_RE.test(val),
           false,
-          `Unwanted English in ${lang}.json at "${k}": ${val}`
+          `Untranslated or phonetic APMC in ${lang}.json at "${k}": ${val}`
         );
         if (lang === 'sat') {
           assert.equal(
@@ -76,17 +79,39 @@ test('all 20 locale bundles match en.json keys and contain zero wrong-script cha
           );
         }
       }
+      if (
+        lang !== 'en' &&
+        (k.startsWith('chatbot.') || k.startsWith('agriMap.') || k.startsWith('weather.'))
+      ) {
+        assert.equal(
+          hasUnwantedEnglishInRegionalText(val, lang as SupportedPortalLang),
+          false,
+          `Unwanted English in ${lang}.json at "${k}": ${val}`
+        );
+        if (k.startsWith('agriMap.')) {
+          const withoutPlaceholders = val.replace(/\{\{[^}]+\}\}/g, '');
+          assert.equal(
+            /[A-Za-z]/.test(withoutPlaceholders),
+            false,
+            `Untranslated ASCII English in ${lang}.json at "${k}": ${val}`
+          );
+        }
+      }
     }
   }
 });
 
-test('hasUnwantedEnglishInRegionalText catches mixed English including PM-KISAN while allowing localized terms and URLs', () => {
+test('hasUnwantedEnglishInRegionalText catches mixed English including PM-KISAN and APMC while allowing localized terms and URLs', () => {
   assert.equal(
     hasUnwantedEnglishInRegionalText('હવામાન અને છંટકાવ આયોજક (Weather & Spraying Planner) વિશે જાણો', 'gu'),
     true
   );
   assert.equal(
     hasUnwantedEnglishInRegionalText('PM-KISAN અને PMFBY યોજનાની માહિતી pmkisan.gov.in પર જુઓ', 'gu'),
+    true
+  );
+  assert.equal(
+    hasUnwantedEnglishInRegionalText('ಮಂಡ್ಯ APMC ಮಾರುಕಟ್ಟೆ ದರಗಳು', 'kn'),
     true
   );
   assert.equal(
@@ -126,7 +151,34 @@ test('localizePmKisanInText localizes PM-KISAN cleanly while preserving official
   );
 });
 
-test('pre-warmed dynamic translation snapshots contain zero wrong-script characters or untranslated PM-KISAN', () => {
+test('localizeApmcInText and localizePortalTermsInText localize APMC cleanly without parentheticals while preserving URLs', () => {
+  assert.equal(
+    localizeApmcInText('मंड्या APMC बाजार की जानकारी enam.gov.in पर देखें।', 'hi'),
+    'मंड्या कृषि उपज मंडी समिति बाजार की जानकारी enam.gov.in पर देखें।'
+  );
+  assert.equal(
+    localizeApmcInText('कृषि उपज मंडी समिति (APMC) से भाव पूछें।', 'hi'),
+    'कृषि उपज मंडी समिति से भाव पूछें।'
+  );
+  assert.equal(
+    localizeApmcInText('ಎಪಿಎಂಸಿ (APMC) ಮಾರುಕಟ್ಟೆ, ಮಂಡ್ಯ', 'kn'),
+    'ಕೃಷಿ ಉತ್ಪನ್ನ ಮಾರುಕಟ್ಟೆ ಸಮಿತಿ ಮಾರುಕಟ್ಟೆ, ಮಂಡ್ಯ'
+  );
+  assert.equal(
+    localizeApmcInText('Visit Agricultural Produce Market Committee (APMC) today.', 'kn'),
+    'Visit ಕೃಷಿ ಉತ್ಪನ್ನ ಮಾರುಕಟ್ಟೆ ಸಮಿತಿ today.'
+  );
+  assert.equal(
+    localizeApmcInText('Nearby APMC Mandi', 'en'),
+    'Nearby APMC Mandi'
+  );
+  assert.equal(
+    localizePortalTermsInText('PM-KISAN और APMC की जानकारी pmkisan.gov.in पर देखें।', 'hi'),
+    'पीएम-किसान और कृषि उपज मंडी समिति की जानकारी pmkisan.gov.in पर देखें।'
+  );
+});
+
+test('pre-warmed dynamic translation snapshots contain zero wrong-script characters, untranslated PM-KISAN, APMC, MIMS, or Ol Chiki', () => {
   const dynamicDir = path.join(process.cwd(), 'data', 'dynamic-translations');
   if (!fs.existsSync(dynamicDir)) return;
 
@@ -144,6 +196,13 @@ test('pre-warmed dynamic translation snapshots contain zero wrong-script charact
           false,
           `Wrong script in dynamic cache ${lang}.json for "${src}": ${tr}`
         );
+        if (lang === 'sat') {
+          assert.equal(
+            /[\u1C50-\u1C7F]/.test(tr),
+            false,
+            `Ol Chiki character in dynamic cache sat.json for "${src}": ${tr}`
+          );
+        }
         const withoutUrls = tr.replace(/https?:\/\/\S+|\b[a-z0-9.-]+\.(?:gov|nic|org|in)\b/gi, '');
         assert.equal(
           /\bPM\s*[-–]?\s*(?:KISAN|किसान|કિસાન|ಕಿಸಾನ್|కిసాన్|கிசான்|കിസാൻ|কিসান|কিষাণ|ਕਿਸਾਨ|କିଷାନ|କିସାନ)\b/i.test(
@@ -151,6 +210,11 @@ test('pre-warmed dynamic translation snapshots contain zero wrong-script charact
           ),
           false,
           `Untranslated PM-KISAN in dynamic cache ${lang}.json for "${src}": ${tr}`
+        );
+        assert.equal(
+          /\bAPMC\b|\bMIMS\b|\bOpenStreetMap\b/i.test(withoutUrls),
+          false,
+          `Disallowed term in dynamic cache ${lang}.json for "${src}": ${tr}`
         );
       }
     }

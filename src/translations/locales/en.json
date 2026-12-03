@@ -552,7 +552,14 @@
       "kvk": "Krishi Vigyan / Soil Lab",
       "seeds": "Seeds & Fertilizers",
       "machinery": "Tractors & Machinery"
-    }
+    },
+    "northShort": "N",
+    "eastShort": "E",
+    "southShort": "S",
+    "westShort": "W",
+    "providerOrs": "OpenRouteService",
+    "providerOsrm": "OpenStreetMap OSRM",
+    "providerDirect": "Direct Estimate"
   },
   "weather": {
     "regionAria": "Local Farm Weather & Daily Activity Planner",

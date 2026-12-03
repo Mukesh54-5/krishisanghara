@@ -48,11 +48,14 @@ import {
 } from './src/middleware/auth.ts';
 import {
   getLanguageMeta,
+  getLocalizedApmc,
   getLocalizedPmKisan,
   hasTargetRegionalScript,
   hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
+  localizeApmcInText,
   localizePmKisanInText,
+  localizePortalTermsInText,
   NON_ENGLISH_SCRIPT_RE,
   normalizePortalLangCode,
   SUPPORTED_LANG_CODES,
@@ -93,7 +96,7 @@ function normalizeLang(raw: unknown): SupportedLang {
 
 const PERSISTENT_DYNAMIC_CACHE_DIR = path.join(__dirname, 'data', 'dynamic-translations');
 const LOCALES_DIR = path.join(__dirname, 'src', 'translations', 'locales');
-const TRANSLATION_CACHE_PATH = path.join(os.tmpdir(), 'krishi-sangrah-translations-cache.json');
+const TRANSLATION_CACHE_PATH = path.join(os.tmpdir(), 'krishi-sangrah-translations-cache-v2.json');
 const translationMemoryCache = Object.fromEntries(
   SUPPORTED_LANG_CODES.map((code) => [code, new Map<string, string>()])
 ) as Record<SupportedLang, Map<string, string>>;
@@ -132,9 +135,13 @@ function loadCacheEntriesIntoMemory(
 ) {
   if (!entriesObj || typeof entriesObj !== 'object') return;
   for (const [k, v] of Object.entries(entriesObj)) {
-    if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, code)) {
-      translationMemoryCache[code].set(k, v);
-    }
+    if (typeof v !== 'string' || !v.trim()) continue;
+    if (hasWrongIndianScript(v, code)) continue;
+    if (code === 'sat' && /[\u1C50-\u1C7F]/.test(v)) continue;
+    if (code !== 'en' && /\b(?:OpenStreetMap|OpenRouteService|OSRM|MIMS)\b/i.test(v)) continue;
+    const normalized = code === 'en' ? v : localizePortalTermsInText(v, code);
+    if (code !== 'en' && /\b(?:APMC|A\.?P\.?M\.?C\.?)\b/i.test(normalized)) continue;
+    translationMemoryCache[code].set(k, normalized);
   }
 }
 
@@ -1680,7 +1687,7 @@ function buildWeatherAdvisories(
   return advisories;
 }
 
-const OSM_USER_AGENT = 'KrishiSangrah/1.0 (https://krishi-sangrah.vercel.app; agricultural-portal)';
+const OSM_USER_AGENT = 'KrishiSangrahAgriPortal/1.0';
 const NOMINATIM_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const OVERPASS_CACHE_TTL_MS = 30 * 60 * 1000;
 const DIRECTIONS_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -1768,19 +1775,35 @@ function inferAgriCategory(categoryId: unknown, queryList: string[]): string | n
     return categoryId.trim().toLowerCase();
   }
   const joined = queryList.join(' ').toLowerCase();
-  if (joined.includes('apmc') || joined.includes('mandi') || joined.includes('agricultural produce market')) {
+  if (
+    /\b(apmc|mandi|mandis|agricultural produce market|krishi upaj|krishi utpanna|market yard|bazaar samiti|bazar samiti)\b/i.test(
+      joined
+    )
+  ) {
     return 'mandi';
   }
-  if (joined.includes('raitha samparka') || joined.includes('agriculture department office')) {
+  if (
+    /\b(raitha samparka|raita samparka|rytha samparka|rsk|krishi bhavan|krishi bhawan|agriculture department office|agriculture office)\b/i.test(
+      joined
+    )
+  ) {
     return 'rsk';
   }
-  if (joined.includes('krishi vigyan') || joined.includes('soil testing')) {
+  if (/\b(krishi vigyan|krishi vignana|kvk|soil testing|soil lab|soil health)\b/i.test(joined)) {
     return 'kvk';
   }
-  if (joined.includes('fertilizer store') || joined.includes('agriculture seeds')) {
+  if (
+    /\b(seed|seeds|fertilizer|fertilizers|fertiliser|fertilisers|pesticide|pesticides|beej|khad|agri input|agro store|agro center|agro centre|agriculture seeds|fertilizer store)\b/i.test(
+      joined
+    )
+  ) {
     return 'seeds';
   }
-  if (joined.includes('tractor dealer') || joined.includes('agricultural machinery')) {
+  if (
+    /\b(tractor|tractors|tractor dealer|agricultural machinery|farm machinery|agri machinery|agri equipment|farm equipment|rotavator|harvester|power tiller)\b/i.test(
+      joined
+    )
+  ) {
     return 'machinery';
   }
   return null;
@@ -1800,49 +1823,68 @@ function buildOverpassQuery(opts: {
   const dLng = rMeters / (111320 * cosLat);
   const fullBox = `${(lat - dLat).toFixed(4)},${(lng - dLng).toFixed(4)},${(lat + dLat).toFixed(4)},${(lng + dLng).toFixed(4)}`;
 
-  const innerMeters = Math.min(rMeters, 50000);
-  const iLat = innerMeters / 111320;
-  const iLng = innerMeters / (111320 * cosLat);
-  const nameBox =
-    rMeters > 50000
-      ? `${(lat - iLat).toFixed(4)},${(lng - iLng).toFixed(4)},${(lat + iLat).toFixed(4)},${(lng + iLng).toFixed(4)}`
+  const inner25Meters = Math.min(rMeters, 25000);
+  const i25Lat = inner25Meters / 111320;
+  const i25Lng = inner25Meters / (111320 * cosLat);
+  const nameBox25 =
+    rMeters > 25000
+      ? `${(lat - i25Lat).toFixed(4)},${(lng - i25Lng).toFixed(4)},${(lat + i25Lat).toFixed(4)},${(lng + i25Lng).toFixed(4)}`
+      : fullBox;
+
+  const local35Meters = Math.min(rMeters, 35000);
+  const l35Lat = local35Meters / 111320;
+  const l35Lng = local35Meters / (111320 * cosLat);
+  const localBox =
+    rMeters > 35000
+      ? `${(lat - l35Lat).toFixed(4)},${(lng - l35Lng).toFixed(4)},${(lat + l35Lat).toFixed(4)},${(lng + l35Lng).toFixed(4)}`
       : fullBox;
 
   const clauses: string[] = [];
 
+  // Use tag-indexed Overpass selectors for wide boxes and POSIX ERE word-bounded fallback for untagged rural POIs.
   switch (category) {
     case 'mandi':
       clauses.push(
         `nw["amenity"="marketplace"](${fullBox});`,
-        `nw["shop"]["name"~"\\\\b(APMC|Mandi|Mandis|Anaj Mandi|Sabzi Mandi|Grain Market|Vegetable Market|Fruit Market|Krishi Upaj|Market Yard|Regulated Market|Rythu|Uzhavar|Santhe|TAPMCS)\\\\b",i](${fullBox});`,
-        `nw["name"~"\\\\b(APMC|Mandi|Mandis|Anaj Mandi|Sabzi Mandi|Grain Market|Vegetable Market|Fruit Market|Krishi Upaj|Market Yard|Regulated Market|Rythu|Uzhavar|Santhe|TAPMCS)\\\\b",i](${nameBox});`
+        `nw["shop"~"^(farm|greengrocer|supermarket|wholesale)$"]["name"~"APMC|Mandi|Mandis|Anaj|Sabzi|Grain Market|Vegetable Market|Fruit Market|Krishi Upaj|Krishi Utpanna|Bazar Samiti|Bazaar Samiti|Market Yard|Regulated Market|Rythu|Uzhavar|Santhe|TAPMCS|TAPCMS",i](${rMeters > 60000 ? localBox : fullBox});`,
+        `nw["name"~"(^|[^A-Za-z0-9])(APMC|Mandi|Mandis|Anaj Mandi|Sabzi Mandi|Grain Market|Vegetable Market|Fruit Market|Krishi Upaj|Krishi Utpanna|Bazar Samiti|Bazaar Samiti|Market Yard|Regulated Market|Rythu|Uzhavar|Santhe|TAPMCS|TAPCMS)($|[^A-Za-z0-9])",i](${nameBox25});`
       );
       break;
     case 'rsk':
       clauses.push(
         `nw["office"="agriculture"](${fullBox});`,
-        `nw["office"]["name"~"\\\\b(Raitha|Raita|Rytha|Samparka|Rythu Bharosa|Krishi|Agri|Agriculture|Horticulture|Sericulture|Farmers Service|Watershed|TAPCMS)\\\\b",i](${fullBox});`,
-        `nw["amenity"]["name"~"\\\\b(Raitha|Raita|Samparka|Rythu Bharosa|Krishi Bhavan|Agriculture Office|Horticulture|Sericulture)\\\\b",i](${fullBox});`,
-        `nw["name"~"\\\\b(Raitha Samparka|Raita Samparka|Rytha Samparka|Rythu Bharosa|Krishi Bhavan|Agriculture Office|Agricultural Office|Department of Agriculture|Assistant Director of Agriculture|Joint Director of Agriculture|Horticulture Office|Department of Horticulture|Sericulture|Krishi Seva|Farmers Service|Watershed)\\\\b",i](${nameBox});`
+        rMeters <= 50000
+          ? `nw["office"="government"](${fullBox});`
+          : `nw["office"="government"]["name"~"Raitha|Raita|Rytha|Samparka|Rythu|Krishi|Agri|Agriculture|Horticulture|Sericulture|Farmers Service|Watershed|TAPCMS",i](${fullBox});`,
+        `nw["amenity"~"^(public_building|townhall|community_centre)$"]["name"~"Raitha|Raita|Rytha|Samparka|Rythu Bharosa|Krishi Bhavan|Krishi Bhawan|Agriculture Office|Horticulture|Sericulture|Krishi Seva|Farmers Service",i](${fullBox});`,
+        `nw["name"~"(^|[^A-Za-z0-9])(Raitha Samparka|Raita Samparka|Rytha Samparka|Rythu Bharosa|Krishi Bhavan|Krishi Bhawan|Agriculture Office|Agricultural Office|Department of Agriculture|Sericulture Department|Horticulture Office|Krishi Seva|Kisan Seva)($|[^A-Za-z0-9])",i](${nameBox25});`
       );
       break;
     case 'kvk':
       clauses.push(
         `nw["office"="research"](${fullBox});`,
+        `nw["office"="agriculture"](${fullBox});`,
         `nw["amenity"="research_institute"](${fullBox});`,
         `nw["amenity"="laboratory"](${fullBox});`,
-        `nw["amenity"="university"]["name"~"\\\\b(Agri|Agricultural|Krishi|Horticulture|Forestry|Veterinary)\\\\b",i](${fullBox});`,
-        `nw["office"]["name"~"\\\\b(Krishi Vigyan|KVK|Soil|Agricultural Research|ZARS)\\\\b",i](${fullBox});`,
-        `nw["name"~"\\\\b(Krishi Vigyan|KVK|Soil Testing|Soil Lab|Soil Health|Agricultural Research|Agricultural Sciences|University of Agricultural|Agriculture College|College of Agriculture|College of Forestry|Agri Clinic|ZARS)\\\\b",i](${nameBox});`
+        `nw["amenity"~"^(college|university)$"]["name"~"Agri|Agricultural|Krishi|K\\\\.?V\\\\.?K|Soil|Horticult|Forestry|Veterinary|Fisheries|Sericulture|ZARS|ICAR|VC Farm|V\\\\.C\\\\. Farm",i](${fullBox});`,
+        `nw["office"="government"]["name"~"Krishi Vigyan|Krishi Vignana|KVK|Soil|Agricultural Research|ZARS|Seed Testing",i](${fullBox});`,
+        `nw["name"~"(^|[^A-Za-z0-9])(Krishi Vigyan|Krishi Vignana|K\\\\.?V\\\\.?K|Soil Testing|Soil Lab|Soil Health|ZARS|Agricultural Research|College of Agriculture|University of Agricultural)($|[^A-Za-z0-9])",i](${nameBox25});`
       );
       break;
     case 'seeds':
       clauses.push(
         `nw["shop"="agrarian"](${fullBox});`,
         `nw["shop"="garden_centre"](${fullBox});`,
-        `nw["landuse"="plant_nursery"](${fullBox});`,
-        `nw["shop"]["name"~"\\\\b(Agro|Seed|Seeds|Fertilizer|Fertilizers|Fertiliser|Fertilisers|Pesticide|Pesticides|Beej|Khad|Krishi Kendra|Agri Center|Agri Centre|Kisan Kendra|Kissan|Plant Nursery|Forest Nursery|Central Nursery|Nursery)\\\\b",i](${fullBox});`,
-        `nw["name"~"\\\\b(Agro|Seed|Seeds|Fertilizer|Fertilizers|Fertiliser|Fertilisers|Pesticide|Pesticides|Beej|Khad|Krishi Kendra|Agri Center|Agri Centre|Kisan Kendra|Plant Nursery|Forest Nursery|Central Nursery|Nursery)\\\\b",i](${nameBox});`
+        `nw["shop"="farm"](${fullBox});`,
+        `nw["landuse"="plant_nursery"](${fullBox});`
+      );
+      if (rMeters <= 50000) {
+        clauses.push(
+          `nw["shop"~"^(general|hardware|supermarket|department_store|chemist|trade|wholesale)$"]["name"~"Agro|Seed|Seeds|Fertil|Pesticide|Beej|Khad|Krishi Kendra|Agri Center|Agri Centre|Kisan|Kissan|Nursery",i](${fullBox});`
+        );
+      }
+      clauses.push(
+        `nw["name"~"(^|[^A-Za-z0-9])(Agro|Seed|Seeds|Fertilizer|Fertilizers|Fertiliser|Fertilisers|Pesticide|Pesticides|Beej|Khad|Krishi Kendra|Agri Center|Agri Centre|Kisan Kendra|Plant Nursery)($|[^A-Za-z0-9])",i](${nameBox25});`
       );
       break;
     case 'machinery':
@@ -1850,46 +1892,120 @@ function buildOverpassQuery(opts: {
         `nw["craft"="agricultural_engines"](${fullBox});`,
         `nw["shop"="agricultural_machinery"](${fullBox});`,
         `nw["shop"="machinery"](${fullBox});`,
-        `nw["shop"="tractor"](${fullBox});`,
-        `nw["shop"]["name"~"\\\\b(Tractor|Tractors|Agri Equipment|Agro Machinery|Agricultural Machinery|Agricultural Implements|Farm Equipment|Krishi Yantra|Rotavator|Harvester|Thresher|Power Tiller|Sprayer|Drip Irrigation|Sprinkler|Submersible Pump|Agricultural Pump|John Deere|Swaraj Tractor|Sonalika|Kubota|Eicher Tractor|Tafe|Farmtrac|Mahindra Tractor|Massey Ferguson|New Holland)\\\\b",i](${fullBox});`,
-        `nw["name"~"\\\\b(Tractor|Tractors|Agri Equipment|Agro Machinery|Agricultural Machinery|Agricultural Implements|Farm Equipment|Krishi Yantra|Rotavator|Harvester|Thresher|Power Tiller|Sprayer|Drip Irrigation|Sprinkler|Irrigation|Submersible Pump|Agricultural Pump|John Deere|Swaraj Tractor|Sonalika|Kubota|Eicher Tractor|Tafe|Farmtrac|Mahindra Tractor|Massey Ferguson|New Holland)\\\\b",i](${nameBox});`
+        `nw["shop"="tractor"](${fullBox});`
+      );
+      if (rMeters <= 50000) {
+        clauses.push(
+          `nw["shop"~"^(hardware|car_repair|trade|doityourself)$"]["name"~"Tractor|Agri|Agro|Implement|Yantra|Rotavator|Harvester|Thresher|Power Tiller|Sprayer|Drip|Sprinkler|Irrigation|Pump|John Deere|Swaraj|Sonalika|Kubota|Eicher|Tafe|Farmtrac|Mahindra|Massey|New Holland|Escorts|Powertrac|VST|Kirloskar|Jain Irrigation|Netafim",i](${fullBox});`
+        );
+      }
+      clauses.push(
+        `nw["name"~"(^|[^A-Za-z0-9])(Tractor|Tractors|Agri Equipment|Agro Machinery|Agricultural Machinery|Krishi Yantra|Rotavator|Harvester|Drip Irrigation|John Deere|Swaraj|Sonalika|Kubota|Mahindra Tractor|Massey Ferguson|New Holland|Farmtrac)($|[^A-Za-z0-9])",i](${nameBox25});`
       );
       break;
     default: {
       const lowerJoined = queryList.join(' ').toLowerCase();
-      if (lowerJoined.includes('seed') || lowerJoined.includes('fertilizer') || lowerJoined.includes('agro') || lowerJoined.includes('nursery')) {
+      if (
+        lowerJoined.includes('cold') ||
+        lowerJoined.includes('storage') ||
+        lowerJoined.includes('warehouse') ||
+        lowerJoined.includes('godown')
+      ) {
         clauses.push(
-          `nw["shop"="agrarian"](${fullBox});`,
-          `nw["shop"="garden_centre"](${fullBox});`,
+          `nw["amenity"="cold_storage"](${fullBox});`,
+          `nw["industrial"="cold_storage"](${fullBox});`,
+          `nw["shop"~"^(storage|wholesale|farm)$"](${fullBox});`,
+          `nw["building"~"^(warehouse|industrial)$"]["name"~"Cold|Storage|Godown|Warehous|Agri|FCI|Sheet",i](${localBox});`,
+          `nw["name"~"Cold Storage|Sheetagruh|Sheetgruh|Godown|FCI Warehouse|Agri Warehouse",i](${nameBox25});`
+        );
+      }
+      if (
+        lowerJoined.includes('vet') ||
+        lowerJoined.includes('animal') ||
+        lowerJoined.includes('livestock') ||
+        lowerJoined.includes('cattle') ||
+        lowerJoined.includes('dairy') ||
+        lowerJoined.includes('milk')
+      ) {
+        clauses.push(
+          `nw["amenity"="veterinary"](${fullBox});`,
+          `nw["shop"="dairy"](${fullBox});`,
+          `nw["name"~"Veterinary|Pashu|Vet Medical|Vet Clinic|Milk Union|Dairy",i](${nameBox25});`
+        );
+      }
+      if (
+        lowerJoined.includes('drip') ||
+        lowerJoined.includes('irrigation') ||
+        lowerJoined.includes('pump') ||
+        lowerJoined.includes('solar')
+      ) {
+        clauses.push(
+          `nw["craft"="agricultural_engines"](${fullBox});`,
+          `nw["shop"~"^(agrarian|agricultural_machinery|machinery|tractor|hardware|trade)$"](${localBox});`,
+          `nw["name"~"Drip|Irrigation|Sprinkler|Solar Pump|Agri Pump",i](${nameBox25});`
+        );
+      }
+      if (
+        lowerJoined.includes('soil') ||
+        lowerJoined.includes('lab') ||
+        lowerJoined.includes('kvk') ||
+        lowerJoined.includes('research')
+      ) {
+        clauses.push(
+          `nw["office"~"^(research|agriculture)$"](${fullBox});`,
+          `nw["amenity"~"^(laboratory|research_institute|college|university)$"](${fullBox});`
+        );
+      }
+      if (
+        lowerJoined.includes('seed') ||
+        lowerJoined.includes('fertil') ||
+        lowerJoined.includes('agro') ||
+        lowerJoined.includes('nursery')
+      ) {
+        clauses.push(
+          `nw["shop"~"^(agrarian|garden_centre|farm)$"](${fullBox});`,
           `nw["landuse"="plant_nursery"](${fullBox});`
         );
       }
-      if (lowerJoined.includes('mandi') || lowerJoined.includes('market') || lowerJoined.includes('apmc')) {
+      if (
+        lowerJoined.includes('mandi') ||
+        lowerJoined.includes('market') ||
+        lowerJoined.includes('apmc')
+      ) {
         clauses.push(`nw["amenity"="marketplace"](${fullBox});`);
       }
-      if (lowerJoined.includes('tractor') || lowerJoined.includes('machinery') || lowerJoined.includes('equipment')) {
+      if (
+        lowerJoined.includes('rsk') ||
+        lowerJoined.includes('raitha') ||
+        lowerJoined.includes('samparka') ||
+        lowerJoined.includes('krishi') ||
+        lowerJoined.includes('office')
+      ) {
+        clauses.push(`nw["office"~"^(agriculture|government)$"](${fullBox});`);
+      }
+      if (
+        lowerJoined.includes('tractor') ||
+        lowerJoined.includes('machinery') ||
+        lowerJoined.includes('equipment')
+      ) {
         clauses.push(
           `nw["craft"="agricultural_engines"](${fullBox});`,
-          `nw["shop"="agricultural_machinery"](${fullBox});`,
-          `nw["shop"="tractor"](${fullBox});`,
-          `nw["shop"="machinery"](${fullBox});`
+          `nw["shop"~"^(agricultural_machinery|tractor|machinery)$"](${fullBox});`
         );
       }
+
       const safeTerms = queryList
         .flatMap((q) => q.split(/[,/]+/))
         .map((s) => escapeOverpassRegex(s))
         .filter((s) => s.length >= 3)
         .slice(0, 4);
-      if (safeTerms.length > 0) {
-        clauses.push(`nw["name"~"${safeTerms.join('|')}",i](${nameBox});`);
-      } else if (clauses.length === 0) {
-        clauses.push(`nw["name"~"\\\\b(APMC|Mandi|Krishi|Agro|Tractor|Soil Lab)\\\\b",i](${nameBox});`);
-      }
+      const reStr = safeTerms.length > 0 ? safeTerms.join('|') : 'APMC|Mandi|Krishi|Agro|Tractor|Soil';
+      clauses.push(`nw["name"~"${reStr}",i](${nameBox25});`);
       break;
     }
   }
 
-  const timeoutSec = rMeters > 50000 ? 25 : 20;
+  const timeoutSec = rMeters >= 100000 ? 18 : rMeters > 50000 ? 15 : 11;
   return `[out:json][timeout:${timeoutSec}];\n(\n  ${clauses.join('\n  ')}\n);\nout center tags;`;
 }
 
@@ -1941,27 +2057,31 @@ function formatOsmAddress(tags: Record<string, string>, fallbackLat: number, fal
   if (tags['is_in']) {
     return tags['is_in'];
   }
-  return `OpenStreetMap Location (${fallbackLat.toFixed(4)}°N, ${fallbackLng.toFixed(4)}°E)`;
+  return `Map Coordinates (${fallbackLat.toFixed(4)}, ${fallbackLng.toFixed(4)})`;
 }
 
 function formatOsmPrimaryType(tags: Record<string, string>, category: string | null): string {
   const nameLower = (tags.name || '').toLowerCase();
-  if (nameLower.includes('apmc') || nameLower.includes('mandi')) return 'APMC Mandi / Market';
+  if (nameLower.includes('apmc') || nameLower.includes('mandi')) return 'APMC Wholesale Market';
   if (nameLower.includes('raitha samparka')) return 'Raitha Samparka Kendra';
   if (nameLower.includes('krishi vigyan') || nameLower.includes('kvk')) return 'Krishi Vigyan Kendra';
   if (nameLower.includes('soil')) return 'Soil Testing Lab';
+  if (tags.amenity === 'cold_storage' || tags.industrial === 'cold_storage' || nameLower.includes('cold storage')) {
+    return 'Cold Storage & Warehouse';
+  }
   if (tags.shop === 'agrarian' || nameLower.includes('seed') || nameLower.includes('fertilizer')) {
     return 'Seeds & Fertilizers';
   }
   if (tags.craft === 'agricultural_engines' || nameLower.includes('tractor') || nameLower.includes('machinery')) {
     return 'Tractors & Equipment';
   }
+  if (nameLower.includes('irrigation') || nameLower.includes('drip')) return 'Irrigation & Equipment';
   if (tags.amenity === 'marketplace') return 'Agricultural Market';
   if (tags.office === 'agriculture') return 'Agriculture Office';
   if (tags.amenity === 'veterinary') return 'Veterinary Hospital';
   if (tags.shop === 'dairy') return 'Dairy Center';
   if (tags.shop === 'farm') return 'Farm Produce & Supply';
-  if (category === 'mandi') return 'APMC / Market Yard';
+  if (category === 'mandi') return 'APMC Market Yard';
   if (category === 'rsk') return 'Agriculture Department / RSK';
   if (category === 'kvk') return 'Agri Research / Soil Lab';
   if (category === 'seeds') return 'Agri Input Store';
@@ -1985,16 +2105,16 @@ type OverpassElement = {
 
 async function queryOverpassWithFallback(
   query: string,
-  timeoutMs = 24000
+  timeoutMs = 17000
 ): Promise<{
   ok: boolean;
   status: number;
   elements: OverpassElement[];
   error?: string;
 }> {
-  const runOnce = async (): Promise<OverpassElement[]> => {
+  const runOnce = async (ms: number): Promise<OverpassElement[]> => {
     const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutTimer = setTimeout(() => controller.abort(), ms);
 
     const attemptEndpoint = async (endpoint: string): Promise<OverpassElement[]> => {
       const res = await fetch(endpoint, {
@@ -2041,11 +2161,11 @@ async function queryOverpassWithFallback(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const elements = await runOnce();
+      const elements = await runOnce(attempt === 0 ? timeoutMs : Math.min(timeoutMs, 13000));
       return { ok: true, status: 200, elements };
     } catch {
       if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 650));
+        await new Promise((resolve) => setTimeout(resolve, 400));
       }
     }
   }
@@ -2060,21 +2180,28 @@ async function queryOverpassWithFallback(
 
 function getNominatimSearchQueriesForCategory(
   category: string | null,
-  queryList: string[]
+  queryList: string[],
+  compact = false
 ): string[] {
   switch (category) {
     case 'mandi':
-      return ['APMC', 'Mandi', 'Grain Market', 'Vegetable Market'];
+      return compact ? ['APMC', 'Mandi'] : ['APMC', 'Mandi', 'Krishi Utpanna'];
     case 'rsk':
-      return ['Agriculture Office', 'Raitha Samparka', 'Veterinary'];
+      return compact ? ['Raitha Samparka', 'Agriculture Office'] : ['Raitha Samparka', 'Agriculture Office', 'Krishi Bhavan'];
     case 'kvk':
-      return ['Krishi Vigyan', 'Agricultural', 'Soil'];
+      return compact ? ['Krishi Vigyan', 'Agricultural Research'] : ['Krishi Vigyan', 'Agricultural Research', 'Soil Testing'];
     case 'seeds':
-      return ['Agro', 'Fertilizer', 'Seeds', 'Nursery'];
+      return compact ? ['Agro', 'Fertilizer'] : ['Agro', 'Fertilizer', 'Seed'];
     case 'machinery':
-      return ['Tractor', 'Agricultural Machinery', 'Irrigation'];
-    default:
-      return queryList.slice(0, 3);
+      return compact ? ['Tractor', 'Agricultural Machinery'] : ['Tractor', 'Agricultural Machinery', 'Irrigation'];
+    default: {
+      const cleaned = queryList
+        .flatMap((q) => q.split(/[,/]+/))
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2)
+        .slice(0, compact ? 2 : 3);
+      return cleaned.length > 0 ? cleaned : ['APMC', 'Krishi'];
+    }
   }
 }
 
@@ -2084,11 +2211,16 @@ function isRelevantOsmPlace(opts: {
   osmType?: string;
   tags?: Record<string, string>;
   category: string | null;
+  queryList?: string[];
 }): boolean {
   const nameLower = opts.name.toLowerCase();
   const cat = (opts.osmCategory || '').toLowerCase();
   const typ = (opts.osmType || '').toLowerCase();
   const tags = opts.tags || {};
+  const customJoined = (opts.queryList || []).join(' ').toLowerCase();
+  const wantsVetOrDairy =
+    opts.category === null &&
+    /\b(vet|veterinary|animal|livestock|cattle|dairy|milk)\b/i.test(customJoined);
 
   if (/^(sh|nh|mdr)\s*-?\d+$/i.test(opts.name.trim())) {
     return false;
@@ -2114,11 +2246,15 @@ function isRelevantOsmPlace(opts: {
     return false;
   }
 
+  // Always exclude human healthcare clinics/hospitals/pharmacies; exclude veterinary unless custom veterinary search
   if (
     tags.healthcare ||
-    ['clinic', 'hospital', 'doctors', 'dentist', 'pharmacy', 'veterinary'].includes(typ) ||
-    ['clinic', 'hospital', 'doctors', 'dentist', 'pharmacy', 'veterinary'].includes(tags.amenity || '')
+    ['clinic', 'hospital', 'doctors', 'dentist', 'pharmacy'].includes(typ) ||
+    ['clinic', 'hospital', 'doctors', 'dentist', 'pharmacy'].includes(tags.amenity || '')
   ) {
+    return false;
+  }
+  if (!wantsVetOrDairy && (typ === 'veterinary' || tags.amenity === 'veterinary')) {
     return false;
   }
 
@@ -2181,7 +2317,7 @@ function isRelevantOsmPlace(opts: {
       'shoes',
       'tailor',
       'cosmetics',
-      'dairy',
+      ...(wantsVetOrDairy ? [] : ['dairy']),
       'butcher',
       'seafood',
       'poultry',
@@ -2194,9 +2330,10 @@ function isRelevantOsmPlace(opts: {
   }
 
   if (
-    /\b(petrol|diesel|police station|mohalla|mandir|mandira|mandiram|temple|travels|passport seva|vidya kendra|kalyana kendra|kindergarten|play school|preschool|pre-school|nursery school|convent|montessori|daycare|creche|childcare|euro kids|hotel|resort|public toilet|bus stop|bus stand|bus station|brt station|metro station|railway station|bank|atm|primary health centre|health centre|maternity|infertility|mobile service|service centre|service center|advocate|lawyer|fine arts|car bazaar|car washing|denting|painting|watch repair|auto spare|bikes auto|pet hospital|vet medical|veterinary|egg center|egg centre|chicken|mutton|meat shop|milk union|dairy farm|first choice|used cars|automobiles)\b/i.test(
+    /\b(petrol|diesel|police station|mohalla|mandir|mandira|mandiram|temple|travels|passport seva|vidya kendra|kalyana kendra|kindergarten|play school|preschool|pre-school|nursery school|convent|montessori|daycare|creche|childcare|euro kids|hotel|resort|public toilet|bus stop|bus stand|bus station|brt station|metro station|railway station|bank|atm|primary health centre|health centre|maternity|infertility|mobile service|service centre|service center|advocate|lawyer|fine arts|car bazaar|car washing|denting|painting|watch repair|auto spare|bikes auto|egg center|egg centre|chicken|mutton|meat shop|first choice|used cars|automobiles)\b/i.test(
       opts.name
-    )
+    ) ||
+    (!wantsVetOrDairy && /\b(pet hospital|vet medical|veterinary|milk union|dairy farm)\b/i.test(opts.name))
   ) {
     return false;
   }
@@ -2216,10 +2353,9 @@ function isRelevantOsmPlace(opts: {
       ) {
         return false;
       }
-      // If not explicitly tagged as marketplace, require a genuine mandi/market keyword
       if (
         tags.amenity !== 'marketplace' &&
-        !/\b(apmc|mandi|mandis|market|santhe|rythu|uzhavar|krishi upaj|tapmcs)\b/i.test(opts.name)
+        !/\b(apmc|mandi|mandis|market|santhe|rythu|uzhavar|krishi upaj|krishi utpanna|bazar samiti|bazaar samiti|tapmcs|tapcms)\b/i.test(opts.name)
       ) {
         return false;
       }
@@ -2228,13 +2364,13 @@ function isRelevantOsmPlace(opts: {
     case 'rsk': {
       if (
         tags.office !== 'agriculture' &&
-        !/\b(raitha|raita|rytha|samparka|rythu bharosa|krishi bhavan|agriculture|agricultural|horticulture|horticultural|sericulture|krishi seva|farmers service|watershed|tapcms)\b/i.test(
+        !/\b(raitha|raita|rytha|samparka|rythu bharosa|krishi bhavan|krishi bhawan|agriculture|agricultural|horticulture|horticultural|sericulture|krishi seva|kisan seva|farmers service|watershed|tapcms)\b/i.test(
           opts.name
         )
       ) {
         return false;
       }
-      if (/\b(apmc|mandi|market|soil|kvk|vigyan|tractor|seed|fertilizer)\b/i.test(opts.name)) {
+      if (/\b(apmc|mandi|kvk|vigyan|tractor)\b/i.test(opts.name)) {
         return false;
       }
       break;
@@ -2249,9 +2385,8 @@ function isRelevantOsmPlace(opts: {
       ) {
         return false;
       }
-      // Require explicit agricultural / krishi / soil relevance
       if (
-        !/\b(krishi vigyan|kvk|soil|agri|agriculture|agricultural|horticulture|horticultural|sericulture|forestry|icar|zars|agronomy|crop|seed testing|plant protection|farm science)\b/i.test(
+        !/\b(krishi vigyan|krishi vignana|k\.?v\.?k|soil|agri|agriculture|agricultural|horticulture|horticultural|sericulture|forestry|icar|zars|agronomy|crop|seed testing|plant protection|farm science|vc farm|v\.c\. farm)\b/i.test(
           opts.name
         )
       ) {
@@ -2261,12 +2396,16 @@ function isRelevantOsmPlace(opts: {
     }
     case 'seeds': {
       if (
-        /\b(egg|chicken|meat|fish|poultry|juice|h\.?p\.?m\.?c|bakery|sweet|cafe|hotel|apmc|mandi|tractor|harvester|play school|preschool|pre-school|childcare|daycare|creche)\b/i.test(
+        /\b(egg|chicken|meat|fish|poultry|juice|h\.?p\.?m\.?c|bakery|sweet|cafe|hotel|apmc|mandi|play school|preschool|pre-school|childcare|daycare|creche)\b/i.test(
           opts.name
         )
       ) {
         return false;
       }
+      const isPureMachinery =
+        /\b(tractor|harvester)\b/i.test(opts.name) &&
+        !/\b(agro|seed|seeds|fertil|pesticide|beej|khad|nursery)\b/i.test(opts.name);
+      if (isPureMachinery) return false;
       if (
         tags.shop !== 'agrarian' &&
         tags.shop !== 'garden_centre' &&
@@ -2291,7 +2430,7 @@ function isRelevantOsmPlace(opts: {
         tags.craft !== 'agricultural_engines' &&
         tags.shop !== 'agricultural_machinery' &&
         tags.shop !== 'tractor' &&
-        !/\b(tractor|tractors|agri equipment|agro machinery|agricultural machinery|agricultural implements|farm equipment|krishi yantra|rotavator|harvester|thresher|power tiller|sprayer|drip irrigation|sprinkler|irrigation|submersible pump|agricultural pump|john deere|swaraj tractor|sonalika|kubota|eicher tractor|tafe|farmtrac|mahindra tractor|massey ferguson|new holland|machine tools)\b/i.test(
+        !/\b(tractor|tractors|agri equipment|agro machinery|agricultural machinery|agricultural implements|farm machinery|farm equipment|krishi yantra|kisan yantra|rotavator|harvester|thresher|power tiller|sprayer|drip irrigation|sprinkler|irrigation|submersible pump|agricultural pump|pump set|john deere|swaraj|sonalika|kubota|eicher|tafe|farmtrac|mahindra|massey ferguson|new holland|escorts|powertrac|vst|kirloskar|jain irrigation|netafim|chaff cutter|machine tools)\b/i.test(
           opts.name
         )
       ) {
@@ -2299,8 +2438,25 @@ function isRelevantOsmPlace(opts: {
       }
       break;
     }
-    default:
+    default: {
+      // Custom search: verify query keyword or explicit custom tag match
+      const customTokens = customJoined
+        .split(/[\s,/-]+/)
+        .map((w) => w.trim())
+        .filter((w) => w.length >= 3);
+      if (customTokens.length > 0) {
+        const tagBlob = `${opts.name} ${tags.amenity || ''} ${tags.shop || ''} ${tags.office || ''} ${tags.industrial || ''} ${tags.craft || ''} ${typ} ${cat}`.toLowerCase();
+        const matchesCustom = customTokens.some((tok) => {
+          if (tagBlob.includes(tok)) return true;
+          if (tok === 'cold' && (tags.amenity === 'cold_storage' || tags.industrial === 'cold_storage')) return true;
+          if ((tok === 'vet' || tok === 'veterinary') && tags.amenity === 'veterinary') return true;
+          if (tok === 'dairy' && (tags.shop === 'dairy' || tagBlob.includes('milk') || tagBlob.includes('kmf'))) return true;
+          return false;
+        });
+        if (!matchesCustom) return false;
+      }
       break;
+    }
   }
 
   return true;
@@ -2316,6 +2472,7 @@ function inferPrimaryTypeFromNominatim(
   if (osmCategory === 'amenity') tags.amenity = osmType;
   if (osmCategory === 'shop') tags.shop = osmType;
   if (osmCategory === 'office') tags.office = osmType;
+  if (osmCategory === 'industrial') tags.industrial = osmType;
   return formatOsmPrimaryType(tags, category);
 }
 
@@ -2326,18 +2483,19 @@ async function searchOsmPlacesViaNominatim(opts: {
   category: string | null;
   queryList: string[];
   lang: SupportedLang;
+  compact?: boolean;
 }): Promise<{
   ok: boolean;
   places: AgriPlaceOutput[];
 }> {
-  const { lat, lng, radiusMeters, category, queryList, lang } = opts;
+  const { lat, lng, radiusMeters, category, queryList, compact = false } = opts;
   const maxDistanceKm = radiusMeters / 1000;
   const dLat = radiusMeters / 111320;
   const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
   const dLng = radiusMeters / (111320 * cosLat);
   const viewbox = `${(lng - dLng).toFixed(5)},${(lat + dLat).toFixed(5)},${(lng + dLng).toFixed(5)},${(lat - dLat).toFixed(5)}`;
 
-  const searchTerms = getNominatimSearchQueriesForCategory(category, queryList);
+  const searchTerms = getNominatimSearchQueriesForCategory(category, queryList, compact);
   const results: AgriPlaceOutput[] = [];
 
   let anySuccess = false;
@@ -2387,12 +2545,19 @@ async function searchOsmPlacesViaNominatim(opts: {
         const name = (item.name || item.display_name?.split(',')[0] || '').trim();
         if (!name) continue;
 
+        const synthTags: Record<string, string> = { ...(item.extratags || {}) };
+        if (item.category && item.type) {
+          synthTags[item.category] = item.type;
+        }
+
         if (
           !isRelevantOsmPlace({
             name,
             osmCategory: item.category,
             osmType: item.type,
+            tags: synthTags,
             category,
+            queryList,
           })
         ) {
           continue;
@@ -2427,7 +2592,7 @@ async function searchOsmPlacesViaNominatim(opts: {
         results.push({
           id: `${osmType}-${osmId}`,
           name,
-          address: item.display_name || `${elLat.toFixed(4)}°N, ${elLng.toFixed(4)}°E`,
+          address: item.display_name || `Map Coordinates (${elLat.toFixed(4)}, ${elLng.toFixed(4)})`,
           village,
           district,
           state,
@@ -2563,17 +2728,77 @@ app.post('/api/maps/places', async (req, res) => {
       : 25000;
     const maxDistanceKm = clampedRadius / 1000;
 
-    const category = inferAgriCategory(categoryId, queryList);
-    const cacheKey = `${parsedLat.toFixed(3)}:${parsedLng.toFixed(3)}:${Math.round(clampedRadius)}:${category || queryList.join('|').toLowerCase()}`;
+    let category = inferAgriCategory(categoryId, queryList);
+    let effectiveQueryList = [...queryList];
+    if (category === null && queryList.length > 0 && NON_ENGLISH_SCRIPT_RE.test(queryList.join(' '))) {
+      const trEnMap = await translateBatchServerSafe('en', queryList).catch(
+        () => ({} as Record<string, string>)
+      );
+      const translatedTerms = queryList
+        .map((q) => (trEnMap[q] || '').trim())
+        .filter((q) => q.length >= 2);
+      if (translatedTerms.length > 0) {
+        effectiveQueryList = Array.from(new Set([...translatedTerms, ...queryList])).slice(0, 6);
+        category = inferAgriCategory(categoryId, effectiveQueryList);
+      }
+    }
+
+    const cacheKey = `${parsedLat.toFixed(3)}:${parsedLng.toFixed(3)}:${Math.round(clampedRadius)}:${category || effectiveQueryList.join('|').toLowerCase()}`;
+
+    const buildPlacesPayload = async (
+      places: AgriPlaceOutput[],
+      partialWarning?: string,
+      cached = false
+    ) => {
+      let preTranslations: Record<string, string> | undefined;
+      let localizedWarning = partialWarning;
+
+      if (lang !== 'en') {
+        const toTranslate = new Set<string>();
+        if (partialWarning) toTranslate.add(partialWarning);
+        for (const p of places.slice(0, 15)) {
+          if (p.name) toTranslate.add(p.name);
+          if (p.address) toTranslate.add(p.address);
+          if (p.primaryType) toTranslate.add(p.primaryType);
+          if (p.village) toTranslate.add(p.village);
+          if (p.district) toTranslate.add(p.district);
+        }
+        if (toTranslate.size > 0) {
+          try {
+            const trMap = await Promise.race([
+              translateBatchServerSafe(lang, Array.from(toTranslate)),
+              new Promise<Record<string, string>>((resolve) => setTimeout(() => resolve({}), 14000)),
+            ]);
+            if (Object.keys(trMap).length > 0) {
+              const cleanedMap: Record<string, string> = {};
+              for (const [k, v] of Object.entries(trMap)) {
+                cleanedMap[k] = localizePortalTermsInText(v, lang);
+              }
+              preTranslations = cleanedMap;
+              if (partialWarning && cleanedMap[partialWarning]) {
+                localizedWarning = cleanedMap[partialWarning];
+              }
+            }
+          } catch {
+            // Non-blocking fallback; client DynamicTranslationContext translates any missed strings
+          }
+        }
+      }
+
+      return {
+        places,
+        totalCount: places.length,
+        ...(localizedWarning ? { partialWarning: localizedWarning } : {}),
+        ...(preTranslations ? { preTranslations } : {}),
+        ...(cached ? { cached: true } : {}),
+      };
+    };
 
     const cached = overpassCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
-      return res.json({
-        places: cached.value.places,
-        totalCount: cached.value.places.length,
-        partialWarning: cached.value.partialWarning,
-        cached: true,
-      });
+      return res.json(
+        await buildPlacesPayload(cached.value.places, cached.value.partialWarning, true)
+      );
     }
 
     const executeSearch = async () => {
@@ -2582,41 +2807,46 @@ app.post('/api/maps/places', async (req, res) => {
         lng: parsedLng,
         radiusMeters: clampedRadius,
         category,
-        queryList,
+        queryList: effectiveQueryList,
       });
 
       const [overpassRes, supabasePlaces] = await Promise.all([
-        queryOverpassWithFallback(overpassQl, clampedRadius > 50000 ? 26000 : 22000),
+        queryOverpassWithFallback(overpassQl, clampedRadius >= 100000 ? 21000 : clampedRadius > 50000 ? 18000 : 16000),
         fetchSupabaseVerifiedAgriPlaces({
           lat: parsedLat,
           lng: parsedLng,
           maxDistanceKm,
           category,
-          queryList,
+          queryList: effectiveQueryList,
         }),
       ]);
 
       const placesList: AgriPlaceOutput[] = [];
+      const rawDistMap = new Map<string, number>();
 
-      const pushIfUnique = (candidate: AgriPlaceOutput) => {
+      const pushIfUnique = (candidate: AgriPlaceOutput, exactDistKm: number) => {
+        if (!Number.isFinite(exactDistKm) || exactDistKm > maxDistanceKm) return;
         const normName = candidate.name.toLowerCase().replace(/\s+/g, ' ').trim();
         const duplicate = placesList.some(
           (existing) =>
-            existing.name.toLowerCase().replace(/\s+/g, ' ').trim() === normName &&
-            haversineDistanceKm(
-              existing.latitude,
-              existing.longitude,
-              candidate.latitude,
-              candidate.longitude
-            ) < 0.35
+            existing.id === candidate.id ||
+            (existing.name.toLowerCase().replace(/\s+/g, ' ').trim() === normName &&
+              haversineDistanceKm(
+                existing.latitude,
+                existing.longitude,
+                candidate.latitude,
+                candidate.longitude
+              ) < 0.35)
         );
         if (!duplicate) {
+          rawDistMap.set(candidate.id, exactDistKm);
           placesList.push(candidate);
         }
       };
 
       for (const sp of supabasePlaces) {
-        pushIfUnique(sp);
+        const spDist = haversineDistanceKm(parsedLat, parsedLng, sp.latitude, sp.longitude);
+        pushIfUnique(sp, spDist);
       }
 
       for (const el of overpassRes.elements) {
@@ -2632,6 +2862,7 @@ app.post('/api/maps/places', async (req, res) => {
             name,
             tags,
             category,
+            queryList: effectiveQueryList,
           })
         ) {
           continue;
@@ -2642,26 +2873,48 @@ app.post('/api/maps/places', async (req, res) => {
 
         const meta = extractOsmMeta(tags);
 
-        pushIfUnique({
-          id: `${el.type}-${el.id}`,
-          name,
-          address: formatOsmAddress(tags, elLat, elLng),
-          village: meta.village,
-          district: meta.district,
-          state: meta.state,
-          phone: meta.phone,
-          source: 'osm',
-          latitude: elLat,
-          longitude: elLng,
-          distanceKm: Number(distKm.toFixed(1)),
-          primaryType: formatOsmPrimaryType(tags, category),
-          businessStatus: 'OPERATIONAL',
-          osmUri: `https://www.openstreetmap.org/${el.type}/${el.id}`,
-          directionsUri: `https://maps.openrouteservice.org/directions?n1=${elLat.toFixed(5)}&n2=${elLng.toFixed(5)}&n3=14&a=${parsedLat.toFixed(5)},${parsedLng.toFixed(5)},${elLat.toFixed(5)},${elLng.toFixed(5)}&b=0&c=0&k1=en-US&k2=km`,
-        });
+        pushIfUnique(
+          {
+            id: `${el.type}-${el.id}`,
+            name,
+            address: formatOsmAddress(tags, elLat, elLng),
+            village: meta.village,
+            district: meta.district,
+            state: meta.state,
+            phone: meta.phone,
+            source: 'osm',
+            latitude: elLat,
+            longitude: elLng,
+            distanceKm: Number(distKm.toFixed(1)),
+            primaryType: formatOsmPrimaryType(tags, category),
+            businessStatus: 'OPERATIONAL',
+            osmUri: `https://www.openstreetmap.org/${el.type}/${el.id}`,
+            directionsUri: `https://maps.openrouteservice.org/directions?n1=${elLat.toFixed(5)}&n2=${elLng.toFixed(5)}&n3=14&a=${parsedLat.toFixed(5)},${parsedLng.toFixed(5)},${elLat.toFixed(5)},${elLng.toFixed(5)}&b=0&c=0&k1=en-US&k2=km`,
+          },
+          distKm
+        );
       }
 
-      if (!overpassRes.ok && placesList.length === 0) {
+      // Wire up Nominatim bounded OSM fallback/supplement whenever Overpass failed, returned few places, or custom search
+      let nominatimOk = false;
+      if (!overpassRes.ok || placesList.length < 6 || category === null) {
+        const nomRes = await searchOsmPlacesViaNominatim({
+          lat: parsedLat,
+          lng: parsedLng,
+          radiusMeters: clampedRadius,
+          category,
+          queryList: effectiveQueryList,
+          lang,
+          compact: overpassRes.ok,
+        });
+        nominatimOk = nomRes.ok;
+        for (const np of nomRes.places) {
+          const distKm = haversineDistanceKm(parsedLat, parsedLng, np.latitude, np.longitude);
+          pushIfUnique(np, distKm);
+        }
+      }
+
+      if (!overpassRes.ok && !nominatimOk && placesList.length === 0) {
         return {
           ok: false as const,
           status: overpassRes.status || 504,
@@ -2672,7 +2925,7 @@ app.post('/api/maps/places', async (req, res) => {
       }
 
       const normalized = placesList
-        .sort((a, b) => a.distanceKm - b.distanceKm)
+        .sort((a, b) => (rawDistMap.get(a.id) ?? a.distanceKm) - (rawDistMap.get(b.id) ?? b.distanceKm))
         .slice(0, 250);
 
       const partialWarning =
@@ -2700,14 +2953,17 @@ app.post('/api/maps/places', async (req, res) => {
 
     const result = await task;
     if (!result.ok) {
-      return res.status(result.status).json({ error: result.error });
+      let errMsg = result.error;
+      if (lang !== 'en') {
+        const trMap = await translateBatchServerSafe(lang, [errMsg]).catch(
+          () => ({} as Record<string, string>)
+        );
+        errMsg = trMap[errMsg] || errMsg;
+      }
+      return res.status(result.status).json({ error: errMsg });
     }
 
-    res.json({
-      places: result.places,
-      totalCount: result.places.length,
-      ...(result.partialWarning ? { partialWarning: result.partialWarning } : {}),
-    });
+    res.json(await buildPlacesPayload(result.places, result.partialWarning, false));
   } catch (error) {
     console.error('Overpass API proxy error:', error);
     res.status(500).json({ error: 'Unable to search nearby places right now.' });
@@ -2871,34 +3127,39 @@ app.post('/api/maps/directions', async (req, res) => {
     }
 
     // Fallback to OpenStreetMap OSRM driving router
-    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${fLng},${fLat};${tLng},${tLat}?overview=full&geometries=geojson`;
-    const osrmRes = await fetch(osrmUrl, {
-      headers: { 'User-Agent': OSM_USER_AGENT },
-    });
+    try {
+      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${fLng},${fLat};${tLng},${tLat}?overview=full&geometries=geojson`;
+      const osrmRes = await fetch(osrmUrl, {
+        headers: { 'User-Agent': OSM_USER_AGENT },
+        signal: AbortSignal.timeout(7500),
+      });
 
-    if (osrmRes.ok) {
-      const osrmJson = (await osrmRes.json()) as {
-        routes?: Array<{
-          distance?: number;
-          duration?: number;
-          geometry?: { coordinates?: Array<[number, number]> };
-        }>;
-      };
-      const route = osrmJson.routes?.[0];
-      const coords = route?.geometry?.coordinates;
-      if (Array.isArray(coords) && coords.length > 0) {
-        const payload = {
-          coordinates: coords.map(([lng, lat]) => [lat, lng] as [number, number]),
-          distanceKm: Number(((route?.distance ?? 0) / 1000).toFixed(1)),
-          durationMin: Math.round((route?.duration ?? 0) / 60),
-          provider: 'OpenStreetMap OSRM',
+      if (osrmRes.ok) {
+        const osrmJson = (await osrmRes.json()) as {
+          routes?: Array<{
+            distance?: number;
+            duration?: number;
+            geometry?: { coordinates?: Array<[number, number]> };
+          }>;
         };
-        directionsCache.set(cacheKey, {
-          expiresAt: Date.now() + DIRECTIONS_CACHE_TTL_MS,
-          value: payload,
-        });
-        return res.json(payload);
+        const route = osrmJson.routes?.[0];
+        const coords = route?.geometry?.coordinates;
+        if (Array.isArray(coords) && coords.length > 0) {
+          const payload = {
+            coordinates: coords.map(([lng, lat]) => [lat, lng] as [number, number]),
+            distanceKm: Number(((route?.distance ?? 0) / 1000).toFixed(1)),
+            durationMin: Math.round((route?.duration ?? 0) / 60),
+            provider: 'OpenStreetMap OSRM',
+          };
+          directionsCache.set(cacheKey, {
+            expiresAt: Date.now() + DIRECTIONS_CACHE_TTL_MS,
+            value: payload,
+          });
+          return res.json(payload);
+        }
       }
+    } catch (osrmErr) {
+      console.warn('OSRM routing timeout/error, using direct estimate:', osrmErr);
     }
 
     const straightKm = haversineDistanceKm(fLat, fLng, tLat, tLng);
@@ -2921,20 +3182,29 @@ function formatNominatimDisplayName(
   item: {
     display_name?: string;
     name?: string;
+    type?: string;
+    addresstype?: string;
     address?: Record<string, string>;
   },
   fallback: string
 ): string {
   const addr = item.address || {};
-  const locality =
-    item.name ||
-    addr.village ||
-    addr.town ||
-    addr.city ||
-    addr.suburb ||
-    addr.hamlet ||
-    addr.county ||
-    '';
+  const addrType = (item.addresstype || item.type || '').toLowerCase();
+  const isSettlement = [
+    'city',
+    'town',
+    'village',
+    'hamlet',
+    'municipality',
+    'administrative',
+    'state_district',
+    'county',
+    'state',
+  ].includes(addrType);
+  const settlementName = addr.village || addr.town || addr.city || addr.hamlet || '';
+  const locality = isSettlement
+    ? item.name || settlementName || addr.suburb || addr.county || ''
+    : settlementName || item.name || addr.suburb || addr.locality || addr.county || '';
   const district = addr.state_district || addr.county || '';
   const state = addr.state || '';
   const country = addr.country || 'India';
@@ -2946,6 +3216,230 @@ function formatNominatimDisplayName(
     return Array.from(new Set(parts)).join(', ');
   }
   return item.display_name || fallback;
+}
+
+type NominatimSearchResultItem = {
+  lat?: string;
+  lon?: string;
+  boundingbox?: [string, string, string, string];
+  display_name?: string;
+  name?: string;
+  category?: string;
+  type?: string;
+  addresstype?: string;
+  importance?: number;
+  address?: Record<string, string>;
+};
+
+function normalizeGeoToken(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(
+      /\b(grama?\s+panchayat|panchayat|taluka?|tehsil|mandal|hobli|block|district|dist\.?|subdistrict|division|city|town|village|india)\b/g,
+      ' '
+    )
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function geoLevenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+function geoTokenSimilarity(aRaw: string, bRaw: string): number {
+  const a = normalizeGeoToken(aRaw);
+  const b = normalizeGeoToken(bRaw);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const maxLen = Math.max(a.length, b.length);
+  const levSim = 1 - geoLevenshteinDistance(a, b) / maxLen;
+  const skel = (s: string) =>
+    s
+      .replace(/kh/g, 'k')
+      .replace(/gh/g, 'g')
+      .replace(/bh/g, 'b')
+      .replace(/dh/g, 'd')
+      .replace(/th/g, 't')
+      .replace(/ph/g, 'f')
+      .replace(/sh/g, 's')
+      .replace(/ch/g, 'c')
+      .replace(/oo/g, 'u')
+      .replace(/ee/g, 'i')
+      .replace(/(.)\1+/g, '$1')
+      .replace(/[aeiou]/g, '');
+  const skelA = skel(a);
+  const skelB = skel(b);
+  if (skelA.length >= 3 && skelA === skelB) {
+    return Math.max(levSim, 0.88);
+  }
+  if (a.startsWith(b) || b.startsWith(a)) {
+    const minLen = Math.min(a.length, b.length);
+    const ratio = minLen / maxLen;
+    if (ratio >= 0.72) {
+      return Math.max(levSim, 0.82);
+    }
+  }
+  return levSim;
+}
+
+function isNonSettlementGeoFeature(r: NominatimSearchResultItem): boolean {
+  const resultType = (r.addresstype || r.type || '').toLowerCase();
+  const resultCat = (r.category || '').toLowerCase();
+  const resultName = (r.name || r.display_name?.split(',')[0] || '').toLowerCase();
+  return (
+    ['railway', 'highway', 'waterway', 'healthcare'].includes(resultCat) ||
+    ['railway', 'station', 'halt', 'bus_stop', 'clinic', 'hospital', 'pharmacy', 'doctors', 'school'].includes(resultType) ||
+    /\b(railway station|junction|halt|bus stop|bus stand|health centre|primary health|hospital|clinic|medical)\b/i.test(resultName)
+  );
+}
+
+function scoreNominatimCandidate(
+  r: NominatimSearchResultItem,
+  opts: {
+    primaryToken: string;
+    districtHints: string[];
+    stateHint: string;
+    regionHint: string;
+    candidateHadDistrict: boolean;
+  }
+): { score: number; districtConflict: boolean; nameSimilarity: number; isInfra: boolean } {
+  const addr = r.address || {};
+  const resultName = r.name || r.display_name?.split(',')[0] || '';
+  const resultType = (r.addresstype || r.type || '').toLowerCase();
+  const resultCat = (r.category || '').toLowerCase();
+  const isInfra = isNonSettlementGeoFeature(r);
+
+  let score = 0;
+  const nameSim = opts.primaryToken ? geoTokenSimilarity(opts.primaryToken, resultName) : 0.5;
+  if (nameSim >= 0.99) score += 130;
+  else if (nameSim >= 0.78) score += 90;
+  else if (nameSim >= 0.6) score += 45;
+  else score -= 45;
+
+  const addrDistrict = normalizeGeoToken(
+    addr.state_district || addr.county || addr.district || ''
+  );
+  const addrState = normalizeGeoToken(addr.state || '');
+  const displayLower = normalizeGeoToken(r.display_name || '');
+
+  let districtConflict = false;
+  if (opts.districtHints.length > 0) {
+    const anyDistrictMatch = opts.districtHints.some((hint) => {
+      const normHint = normalizeGeoToken(hint);
+      if (!normHint) return false;
+      return (
+        geoTokenSimilarity(normHint, addrDistrict) >= 0.78 ||
+        geoTokenSimilarity(normHint, addr.city || '') >= 0.82 ||
+        geoTokenSimilarity(normHint, addr.town || '') >= 0.82 ||
+        displayLower.includes(normHint)
+      );
+    });
+    if (anyDistrictMatch) {
+      score += 110;
+    } else if (addrDistrict && !opts.candidateHadDistrict) {
+      score -= 220;
+      districtConflict = true;
+    } else if (addrDistrict) {
+      score -= 30;
+    }
+  } else if (opts.regionHint) {
+    const normRegion = normalizeGeoToken(opts.regionHint);
+    if (
+      geoTokenSimilarity(normRegion, addrState) >= 0.78 ||
+      geoTokenSimilarity(normRegion, addrDistrict) >= 0.78 ||
+      displayLower.includes(normRegion)
+    ) {
+      score += 75;
+    } else if (addrState) {
+      score -= 120;
+    }
+  }
+
+  if (opts.stateHint) {
+    const normState = normalizeGeoToken(opts.stateHint);
+    if (geoTokenSimilarity(normState, addrState) >= 0.78 || displayLower.includes(normState)) {
+      score += 55;
+    } else if (addrState) {
+      score -= 130;
+    }
+  }
+
+  if (isInfra) {
+    score -= 140;
+  } else if (['city', 'town', 'municipality', 'village', 'hamlet'].includes(resultType)) {
+    score += 50;
+  } else if (
+    resultCat === 'boundary' ||
+    ['administrative', 'state_district', 'county', 'state'].includes(resultType)
+  ) {
+    score += 22;
+  } else if (['suburb', 'locality'].includes(resultType)) {
+    score += 12;
+  } else if (['quarter', 'neighbourhood', 'building', 'residential', 'apartments', 'house'].includes(resultType)) {
+    score -= 30;
+  }
+
+  score += Math.min(15, Number(r.importance || 0) * 15);
+
+  return { score, districtConflict, nameSimilarity: nameSim, isInfra };
+}
+
+async function queryNominatimRaw(
+  queryStr: string,
+  viewbox?: string
+): Promise<{ ok: boolean; status: number; results: NominatimSearchResultItem[] }> {
+  await waitForNominatimSlot();
+  const url = new URL('https://nominatim.openstreetmap.org/search');
+  url.searchParams.set('format', 'jsonv2');
+  url.searchParams.set('addressdetails', '1');
+  url.searchParams.set('countrycodes', 'in');
+  url.searchParams.set('limit', '10');
+  if (viewbox) {
+    url.searchParams.set('viewbox', viewbox);
+    url.searchParams.set('bounded', '1');
+  }
+  if (/^\d{6}$/.test(queryStr)) {
+    url.searchParams.set('postalcode', queryStr);
+  } else {
+    url.searchParams.set('q', queryStr);
+  }
+
+  const geoRes = await fetch(url.toString(), {
+    headers: {
+      'User-Agent': OSM_USER_AGENT,
+      'Accept-Language': 'en',
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (geoRes.status === 429) {
+    return { ok: false, status: 429, results: [] };
+  }
+  if (!geoRes.ok) {
+    return {
+      ok: false,
+      status: geoRes.status >= 400 && geoRes.status < 500 ? geoRes.status : 502,
+      results: [],
+    };
+  }
+  const results = (await geoRes.json().catch(() => [])) as NominatimSearchResultItem[];
+  return { ok: true, status: 200, results: Array.isArray(results) ? results : [] };
 }
 
 async function resolveCoordinatesWithNominatim(opts: {
@@ -2960,7 +3454,7 @@ async function resolveCoordinatesWithNominatim(opts: {
   const { locationParam, rawLat, rawLng } = opts;
 
   if (Number.isFinite(rawLat) && Number.isFinite(rawLng)) {
-    const revKey = `rev:${rawLat.toFixed(3)},${rawLng.toFixed(3)}`;
+    const revKey = `rev2:${rawLat.toFixed(3)},${rawLng.toFixed(3)}`;
     const cached = nominatimCache.get(revKey);
     if (cached && cached.expiresAt > Date.now()) {
       return { ok: true, ...cached.value };
@@ -2971,7 +3465,7 @@ async function resolveCoordinatesWithNominatim(opts: {
 
     const task = (async () => {
       await waitForNominatimSlot();
-      let locationName = `${rawLat.toFixed(2)}°N, ${rawLng.toFixed(2)}°E`;
+      let locationName = `Map Coordinates (${rawLat.toFixed(2)}, ${rawLng.toFixed(2)})`;
       const revUrl = new URL('https://nominatim.openstreetmap.org/reverse');
       revUrl.searchParams.set('format', 'jsonv2');
       revUrl.searchParams.set('addressdetails', '1');
@@ -2984,6 +3478,7 @@ async function resolveCoordinatesWithNominatim(opts: {
           'User-Agent': OSM_USER_AGENT,
           'Accept-Language': 'en',
         },
+        signal: AbortSignal.timeout(8000),
       });
       if (revRes.status === 429) {
         return {
@@ -2996,6 +3491,8 @@ async function resolveCoordinatesWithNominatim(opts: {
         const revData = (await revRes.json().catch(() => ({}))) as {
           display_name?: string;
           name?: string;
+          type?: string;
+          addresstype?: string;
           address?: Record<string, string>;
         };
         if (revData && (revData.display_name || revData.address)) {
@@ -3013,8 +3510,8 @@ async function resolveCoordinatesWithNominatim(opts: {
     return task;
   }
 
-  const normalizedQuery = locationParam.replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
-  const fwdKey = `fwd:${normalizedQuery.toLowerCase()}`;
+  let normalizedQuery = locationParam.replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+  const fwdKey = `fwd2:${normalizedQuery.toLowerCase()}`;
   const cached = nominatimCache.get(fwdKey);
   if (cached && cached.expiresAt > Date.now()) {
     return { ok: true, ...cached.value };
@@ -3024,127 +3521,273 @@ async function resolveCoordinatesWithNominatim(opts: {
   if (pending) return pending;
 
   const task = (async () => {
-    const queryCandidates: string[] = [normalizedQuery];
-    const withoutIndia = normalizedQuery.replace(/,\s*india$/i, '').trim();
-    if (withoutIndia && withoutIndia !== normalizedQuery) {
-      queryCandidates.push(withoutIndia);
-    }
+    const parseQueryParts = (qStr: string) => {
+      const noIndia = qStr.replace(/,\s*india$/i, '').trim();
+      const stripped = noIndia
+        .replace(/\b(grama?\s+panchayat|panchayat|taluka?|tehsil|mandal|hobli|block|dist\.?)\b/gi, '')
+        .replace(/\s*,\s*,+/g, ', ')
+        .replace(/\s+/g, ' ')
+        .replace(/^,\s*|\s*,$/g, '')
+        .trim();
+      const parts = (stripped || noIndia)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const primaryToken = parts[0] || '';
+      const districtHints = parts.length >= 3 ? parts.slice(1, -1) : [];
+      const stateHint = parts.length >= 3 ? parts[parts.length - 1] : '';
+      const regionHint = parts.length === 2 ? parts[1] : '';
+      return { noIndia, stripped, parts, primaryToken, districtHints, stateHint, regionHint };
+    };
 
-    // Strip Gram Panchayat / Taluk / Tehsil / Mandal / Hobli / Block suffixes for rural lookup fallback
-    const strippedAdmin = (withoutIndia || normalizedQuery)
-      .replace(/\b(grama?\s+panchayat|panchayat|taluka?|tehsil|mandal|hobli|block|dist\.?)\b/gi, '')
-      .replace(/\s*,\s*,+/g, ', ')
-      .replace(/\s+/g, ' ')
-      .replace(/^,\s*|\s*,$/g, '')
-      .trim();
-    if (strippedAdmin && !queryCandidates.includes(strippedAdmin)) {
-      queryCandidates.push(strippedAdmin);
-    }
+    const runGeocodeForQuery = async (qStr: string) => {
+      const { noIndia, stripped, parts, primaryToken, districtHints, stateHint, regionHint } =
+        parseQueryParts(qStr);
 
-    const commaParts = (strippedAdmin || withoutIndia)
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (commaParts.length >= 3) {
-      const villageState = `${commaParts[0]}, ${commaParts[commaParts.length - 1]}`;
-      if (!queryCandidates.includes(villageState)) {
-        queryCandidates.push(villageState);
-      }
-    }
+      const stagedCandidates: Array<{ q: string; hadDistrict: boolean }> = [];
+      const pushStage = (q: string, hadDistrict: boolean) => {
+        const clean = q.trim();
+        if (clean && !stagedCandidates.some((c) => c.q === clean)) {
+          stagedCandidates.push({ q: clean, hadDistrict });
+        }
+      };
 
-    for (const candidate of queryCandidates) {
-      await waitForNominatimSlot();
-      const url = new URL('https://nominatim.openstreetmap.org/search');
-      url.searchParams.set('format', 'jsonv2');
-      url.searchParams.set('addressdetails', '1');
-      url.searchParams.set('countrycodes', 'in');
-      url.searchParams.set('limit', '10');
-      if (/^\d{6}$/.test(candidate)) {
-        url.searchParams.set('postalcode', candidate);
-      } else {
-        url.searchParams.set('q', candidate);
+      pushStage(qStr, districtHints.length > 0);
+      if (noIndia && noIndia !== qStr) pushStage(noIndia, districtHints.length > 0);
+      if (stripped && stripped !== noIndia) pushStage(stripped, districtHints.length > 0);
+      if (parts.length >= 3) {
+        pushStage(`${parts[0]}, ${parts[parts.length - 2]}`, true);
       }
 
-      const geoRes = await fetch(url.toString(), {
-        headers: {
-          'User-Agent': OSM_USER_AGENT,
-          'Accept-Language': 'en',
-        },
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (geoRes.status === 429) {
-        return {
-          ok: false as const,
-          status: 429,
-          error: 'Location search rate limit reached. Please wait a moment and try again.',
-        };
-      }
-
-      if (!geoRes.ok) {
-        return {
-          ok: false as const,
-          status: geoRes.status >= 400 && geoRes.status < 500 ? geoRes.status : 502,
-          error: 'Unable to resolve the requested location via Nominatim.',
-        };
-      }
-
-      const results = (await geoRes.json().catch(() => [])) as Array<{
-        lat?: string;
-        lon?: string;
-        display_name?: string;
-        name?: string;
-        category?: string;
-        type?: string;
-        addresstype?: string;
-        importance?: number;
-        address?: Record<string, string>;
-      }>;
-
-      if (Array.isArray(results) && results.length > 0) {
-        const settlements = results.filter(
-          (r) => !['highway', 'railway', 'waterway'].includes(r.category || '')
-        );
-        const pool = settlements.length > 0 ? settlements : results;
-        const preferred =
-          pool.find((r) =>
-            ['city', 'town', 'municipality'].includes(r.addresstype || r.type || '')
-          ) ||
-          pool.find((r) =>
-            ['village', 'suburb', 'hamlet', 'locality'].includes(r.addresstype || r.type || '')
-          ) ||
-          pool.find(
-            (r) =>
-              r.category === 'boundary' ||
-              r.category === 'place' ||
-              ['administrative', 'county', 'state_district', 'state'].includes(
-                r.addresstype || r.type || ''
-              )
-          ) ||
-          pool[0];
-
-        const parsedLat = Number(preferred.lat);
-        const parsedLon = Number(preferred.lon);
-        if (Number.isFinite(parsedLat) && Number.isFinite(parsedLon)) {
-          const value = {
-            latitude: parsedLat,
-            longitude: parsedLon,
-            locationName: formatNominatimDisplayName(preferred, normalizedQuery),
-          };
-          nominatimCache.set(fwdKey, {
-            expiresAt: Date.now() + NOMINATIM_CACHE_TTL_MS,
-            value,
-          });
-          return { ok: true as const, ...value };
+      // Spelling/South-Indian suffix variant for rural places (e.g. Halagur <-> Halaguru)
+      if (primaryToken && /^[a-z\s]+$/i.test(primaryToken) && primaryToken.length >= 4) {
+        const altPrimary = /[bcdfghjklmnpqrstvwxyz]$/i.test(primaryToken)
+          ? `${primaryToken}u`
+          : primaryToken.endsWith('u') || primaryToken.endsWith('a')
+          ? primaryToken.slice(0, -1)
+          : '';
+        if (altPrimary) {
+          const tail = parts.slice(1).join(', ');
+          pushStage(tail ? `${altPrimary}, ${tail}` : altPrimary, districtHints.length > 0);
         }
       }
+
+      if (parts.length >= 3) {
+        pushStage(`${parts[0]}, ${parts[parts.length - 1]}`, false);
+      }
+
+      let bestMatch: NominatimSearchResultItem | null = null;
+      let bestScore = -Infinity;
+      let districtFallbackResult: NominatimSearchResultItem | null = null;
+
+      for (const candidate of stagedCandidates) {
+        const resp = await queryNominatimRaw(candidate.q);
+        if (!resp.ok) {
+          return {
+            ok: false as const,
+            status: resp.status,
+            error:
+              resp.status === 429
+                ? 'Location search rate limit reached. Please wait a moment and try again.'
+                : 'Unable to resolve the requested location via Nominatim.',
+          };
+        }
+
+        const results = resp.results;
+        if (results.length > 0) {
+          const ranked = results
+            .map((r) => ({
+              item: r,
+              ...scoreNominatimCandidate(r, {
+                primaryToken,
+                districtHints,
+                stateHint,
+                regionHint,
+                candidateHadDistrict: candidate.hadDistrict,
+              }),
+            }))
+            .sort((a, b) => b.score - a.score);
+
+          const top = ranked[0];
+
+          // Handle phonetic district spelling variant like "Khurda, Odisha" -> railway + town Jatani in "Khordha"
+          const districtAlias = top.item.address?.state_district;
+          if (
+            (top.isInfra || top.nameSimilarity < 0.72) &&
+            districtAlias &&
+            geoTokenSimilarity(primaryToken, districtAlias) >= 0.72
+          ) {
+            const aliasQuery = `${districtAlias}, ${stateHint || regionHint || top.item.address?.state || 'India'}`;
+            const aliasResp = await queryNominatimRaw(aliasQuery);
+            if (aliasResp.ok && aliasResp.results.length > 0) {
+              const aliasRanked = aliasResp.results
+                .map((r) => ({
+                  item: r,
+                  ...scoreNominatimCandidate(r, {
+                    primaryToken: districtAlias,
+                    districtHints,
+                    stateHint: stateHint || regionHint,
+                    regionHint,
+                    candidateHadDistrict: true,
+                  }),
+                }))
+                .sort((a, b) => b.score - a.score);
+              if (aliasRanked[0] && aliasRanked[0].score > 0) {
+                return { ok: true as const, item: aliasRanked[0].item };
+              }
+            }
+          }
+
+          if (!top.districtConflict && !top.isInfra && top.score > 20) {
+            if (top.score > bestScore) {
+              bestScore = top.score;
+              bestMatch = top.item;
+            }
+            if (top.score >= 120) {
+              return { ok: true as const, item: top.item };
+            }
+          }
+        }
+      }
+
+      // If village inside specified district wasn't matched directly, check bounded district lookup + Open-Meteo GeoNames
+      if (!bestMatch && districtHints.length > 0) {
+        const districtQuery = `${districtHints.join(', ')}, ${stateHint || 'India'}`;
+        const distResp = await queryNominatimRaw(districtQuery);
+        if (distResp.ok && distResp.results.length > 0) {
+          districtFallbackResult = distResp.results[0];
+          const bb = districtFallbackResult.boundingbox;
+          if (bb && bb.length === 4) {
+            const south = Number(bb[0]) - 0.02;
+            const north = Number(bb[1]) + 0.02;
+            const west = Number(bb[2]) - 0.02;
+            const east = Number(bb[3]) + 0.02;
+            const viewbox = `${west.toFixed(4)},${north.toFixed(4)},${east.toFixed(4)},${south.toFixed(4)}`;
+            const boundedResp = await queryNominatimRaw(primaryToken, viewbox);
+            if (boundedResp.ok && boundedResp.results.length > 0) {
+              const boundedRanked = boundedResp.results
+                .filter((r) => !isNonSettlementGeoFeature(r))
+                .map((r) => ({
+                  item: r,
+                  ...scoreNominatimCandidate(r, {
+                    primaryToken,
+                    districtHints,
+                    stateHint,
+                    regionHint,
+                    candidateHadDistrict: false,
+                  }),
+                }))
+                .sort((a, b) => b.score - a.score);
+              if (boundedRanked[0] && !boundedRanked[0].districtConflict && boundedRanked[0].score > 60) {
+                return { ok: true as const, item: boundedRanked[0].item };
+              }
+            }
+          }
+        }
+
+        // Try Open-Meteo GeoNames village lookup scoped strictly to requested district & state
+        try {
+          const omRes = await fetch(
+            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(primaryToken)}&count=20&language=en&format=json&countryCode=IN`,
+            { signal: AbortSignal.timeout(5000) }
+          );
+          if (omRes.ok) {
+            const omJson = (await omRes.json().catch(() => ({}))) as {
+              results?: Array<{
+                name?: string;
+                admin1?: string;
+                admin2?: string;
+                admin3?: string;
+                latitude?: number;
+                longitude?: number;
+              }>;
+            };
+            const omHit = (omJson.results || []).find((entry) => {
+              const dOk = districtHints.some(
+                (h) =>
+                  geoTokenSimilarity(h, entry.admin2 || '') >= 0.78 ||
+                  geoTokenSimilarity(h, entry.admin3 || '') >= 0.78
+              );
+              const sOk = !stateHint || geoTokenSimilarity(stateHint, entry.admin1 || '') >= 0.78;
+              return dOk && sOk && Number.isFinite(entry.latitude) && Number.isFinite(entry.longitude);
+            });
+            if (omHit && omHit.latitude !== undefined && omHit.longitude !== undefined) {
+              return {
+                ok: true as const,
+                item: {
+                  lat: String(omHit.latitude),
+                  lon: String(omHit.longitude),
+                  name: omHit.name || primaryToken,
+                  address: {
+                    village: omHit.name || primaryToken,
+                    state_district: (omHit.admin2 || districtHints[0] || '').replace(/\s+district$/i, ''),
+                    state: omHit.admin1 || stateHint,
+                    country: 'India',
+                  },
+                },
+              };
+            }
+          }
+        } catch {
+          // Ignore Open-Meteo fallback failure
+        }
+
+        // Fall back honestly to the specified District, State (instead of jumping to a wrong district hundreds of km away!)
+        if (districtFallbackResult) {
+          return { ok: true as const, item: districtFallbackResult };
+        }
+      }
+
+      if (bestMatch) {
+        return { ok: true as const, item: bestMatch };
+      }
+
+      return { ok: false as const, status: 404, error: '' };
+    };
+
+    let resolved = await runGeocodeForQuery(normalizedQuery);
+
+    // If regional script input returned no match in OSM, transliterate/translate to English and retry
+    if (!resolved.ok && resolved.status === 404 && NON_ENGLISH_SCRIPT_RE.test(normalizedQuery)) {
+      const trMap = await translateBatchServerSafe('en', [normalizedQuery]).catch(
+        () => ({} as Record<string, string>)
+      );
+      const enCandidate = (trMap[normalizedQuery] || '').trim();
+      if (enCandidate && enCandidate !== normalizedQuery) {
+        resolved = await runGeocodeForQuery(enCandidate);
+      }
     }
 
-    return {
-      ok: false as const,
-      status: 404,
-      error: `Location "${locationParam}" was not found. Try entering Village/Gram Panchayat, District, and State (e.g., Haliyal, Karnataka, India).`,
+    if (!resolved.ok) {
+      return {
+        ok: false as const,
+        status: resolved.status || 404,
+        error:
+          resolved.error ||
+          `Location "${locationParam}" was not found. Try entering Village/Gram Panchayat, District, and State (e.g., Haliyal, Karnataka, India).`,
+      };
+    }
+
+    const parsedLat = Number(resolved.item.lat);
+    const parsedLon = Number(resolved.item.lon);
+    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLon)) {
+      return {
+        ok: false as const,
+        status: 404,
+        error: `Location "${locationParam}" was not found. Try entering Village/Gram Panchayat, District, and State (e.g., Haliyal, Karnataka, India).`,
+      };
+    }
+
+    const value = {
+      latitude: parsedLat,
+      longitude: parsedLon,
+      locationName: formatNominatimDisplayName(resolved.item, normalizedQuery),
     };
+    nominatimCache.set(fwdKey, {
+      expiresAt: Date.now() + NOMINATIM_CACHE_TTL_MS,
+      value,
+    });
+    return { ok: true as const, ...value };
   })().finally(() => {
     nominatimInFlight.delete(fwdKey);
   });
@@ -3176,7 +3819,14 @@ app.get('/api/maps/geocode', async (req, res) => {
     });
 
     if (!geo.ok) {
-      return res.status(geo.status).json({ error: geo.error });
+      let errMsg = geo.error;
+      if (lang !== 'en') {
+        const trErr = await translateBatchServerSafe(lang, [errMsg]).catch(
+          () => ({} as Record<string, string>)
+        );
+        errMsg = trErr[errMsg] || errMsg;
+      }
+      return res.status(geo.status).json({ error: errMsg });
     }
 
     let localizedName = geo.locationName;
@@ -3189,6 +3839,7 @@ app.get('/api/maps/geocode', async (req, res) => {
       latitude: geo.latitude,
       longitude: geo.longitude,
       locationName: localizedName,
+      canonicalLocationName: geo.locationName,
     });
   } catch (error) {
     console.error('Nominatim Geocode API error:', error);
@@ -3197,8 +3848,8 @@ app.get('/api/maps/geocode', async (req, res) => {
 });
 
 function degreesToCardinal(deg?: number): string {
-  if (typeof deg !== 'number' || !Number.isFinite(deg)) return 'CALM';
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  if (typeof deg !== 'number' || !Number.isFinite(deg)) return 'Calm';
+  const dirs = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
   return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 }
 
@@ -3213,10 +3864,12 @@ async function fetchOpenWeatherReport(opts: {
   const owmLang = lang === 'hi' ? 'hi' : 'en';
   const [currRes, fcRes] = await Promise.all([
     fetch(
-      `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&units=metric&lang=${owmLang}&appid=${encodeURIComponent(owmKey)}`
+      `https://api.openweathermap.org/data/2.5/weather?lat=${latitude}&lon=${longitude}&units=metric&lang=${owmLang}&appid=${encodeURIComponent(owmKey)}`,
+      { signal: AbortSignal.timeout(7500) }
     ),
     fetch(
-      `https://api.openweathermap.org/data/2.5/forecast?lat=${latitude}&lon=${longitude}&units=metric&lang=${owmLang}&appid=${encodeURIComponent(owmKey)}`
+      `https://api.openweathermap.org/data/2.5/forecast?lat=${latitude}&lon=${longitude}&units=metric&lang=${owmLang}&appid=${encodeURIComponent(owmKey)}`,
+      { signal: AbortSignal.timeout(7500) }
     ),
   ]);
 
@@ -3453,6 +4106,7 @@ async function fetchOpenMeteoReport(opts: {
 
   const res = await fetch(url.toString(), {
     headers: { 'User-Agent': OSM_USER_AGENT },
+    signal: AbortSignal.timeout(7500),
   });
   if (!res.ok) {
     return {
@@ -3685,19 +4339,26 @@ app.get('/api/weather', async (req, res) => {
 
     if (!baseReport) {
       if (owmKey) {
-        const owmResult = await fetchOpenWeatherReport({
-          owmKey,
-          latitude: geo.latitude,
-          longitude: geo.longitude,
-          locationName: geo.locationName,
-          lang: 'en',
-        });
-        if (owmResult.ok) {
-          baseReport = owmResult.report;
-          weatherBaseReportCache.set(wCacheKey, {
-            expiresAt: Date.now() + 5 * 60 * 1000,
-            value: { report: owmResult.report, source: 'owm' },
+        try {
+          const owmResult = await fetchOpenWeatherReport({
+            owmKey,
+            latitude: geo.latitude,
+            longitude: geo.longitude,
+            locationName: geo.locationName,
+            lang: 'en',
           });
+          if (owmResult.ok) {
+            baseReport = owmResult.report;
+            weatherBaseReportCache.set(wCacheKey, {
+              expiresAt: Date.now() + 5 * 60 * 1000,
+              value: { report: owmResult.report, source: 'owm' },
+            });
+          }
+        } catch (owmErr) {
+          console.warn(
+            'OpenWeatherMap timeout/error, falling back to Open-Meteo:',
+            owmErr instanceof Error ? owmErr.message : String(owmErr)
+          );
         }
       }
 
@@ -3748,11 +4409,14 @@ app.get('/api/weather', async (req, res) => {
       const cacheMap = translationMemoryCache[lang];
       const applyCached = (txt: string) => {
         const hit = cacheMap.get(txt);
-        return hit && !hasWrongIndianScript(hit, lang) ? hit : txt;
+        return hit && !hasWrongIndianScript(hit, lang)
+          ? localizePortalTermsInText(hit, lang)
+          : txt;
       };
 
       finalReport.locationName = applyCached(finalReport.locationName);
       finalReport.current.conditionText = applyCached(finalReport.current.conditionText);
+      finalReport.current.windDirection = applyCached(finalReport.current.windDirection);
       finalReport.advisories = finalReport.advisories.map((a) => ({
         ...a,
         activity: applyCached(a.activity),
@@ -3778,6 +4442,7 @@ app.get('/api/weather', async (req, res) => {
       const rawCandidates = [
         finalReport.locationName,
         finalReport.current.conditionText,
+        finalReport.current.windDirection,
         ...finalReport.advisories.flatMap((a) => [a.activity, a.guidance]),
         ...finalReport.hourly.map((h) => h.conditionText),
         ...finalReport.daily.flatMap((d) => [d.conditionText, d.dayName, d.dateLabel]),
@@ -3786,10 +4451,13 @@ app.get('/api/weather', async (req, res) => {
       if (rawCandidates.length > 0) {
         const trMap = await translateBatchServerSafe(lang, rawCandidates);
         if (trMap[finalReport.locationName]) {
-          finalReport.locationName = trMap[finalReport.locationName];
+          finalReport.locationName = localizePortalTermsInText(trMap[finalReport.locationName], lang);
         }
         if (trMap[finalReport.current.conditionText]) {
           finalReport.current.conditionText = trMap[finalReport.current.conditionText];
+        }
+        if (trMap[finalReport.current.windDirection]) {
+          finalReport.current.windDirection = trMap[finalReport.current.windDirection];
         }
         finalReport.advisories = finalReport.advisories.map((a) => ({
           ...a,
@@ -3954,18 +4622,26 @@ const SITE_PAGES_CATALOG = [
 ];
 
 function isGeminiRetryableError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   const status = (err as { status?: number })?.status;
   return (
     status === 503 ||
+    status === 504 ||
     status === 429 ||
     status === 404 ||
     msg.includes('503') ||
+    msg.includes('504') ||
     msg.includes('429') ||
     msg.includes('404') ||
-    msg.includes('UNAVAILABLE') ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('NOT_FOUND')
+    msg.includes('unavailable') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('not_found') ||
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('etimedout') ||
+    msg.includes('econnreset') ||
+    msg.includes('fetch failed') ||
+    msg.includes('aborterror')
   );
 }
 
@@ -3978,6 +4654,7 @@ function isGeminiModelAvailable(modelName: string): boolean {
 
 function markGeminiModelCooldown(modelName: string, err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err);
+  const msgLower = msg.toLowerCase();
   const status = (err as { status?: number })?.status;
   if (status === 404 || msg.includes('404') || msg.includes('NOT_FOUND')) {
     geminiModelCooldownUntil.set(modelName, Date.now() + 24 * 60 * 60 * 1000);
@@ -3989,6 +4666,13 @@ function markGeminiModelCooldown(modelName: string, err: unknown): void {
     );
   } else if (status === 503 || msg.includes('503') || msg.includes('UNAVAILABLE')) {
     geminiModelCooldownUntil.set(modelName, Date.now() + 60 * 1000);
+  } else if (
+    msgLower.includes('timeout') ||
+    msgLower.includes('timed out') ||
+    msgLower.includes('etimedout') ||
+    msgLower.includes('fetch failed')
+  ) {
+    geminiModelCooldownUntil.set(modelName, Date.now() + 2 * 60 * 1000);
   }
 }
 
@@ -4000,6 +4684,7 @@ async function getAvailableGroqChatModels(groqApiKey: string): Promise<string[]>
   }
   const res = await fetch('https://api.groq.com/openai/v1/models', {
     headers: { Authorization: `Bearer ${groqApiKey}` },
+    signal: AbortSignal.timeout(7000),
   });
   if (!res.ok) return [];
   const data = (await res.json()) as {
@@ -4010,17 +4695,19 @@ async function getAvailableGroqChatModels(groqApiKey: string): Promise<string[]>
     .map((m) => m.id as string)
     .filter(
       (id) =>
-        !/whisper|tts|guard|safeguard|orpheus|playai|distil|compound/i.test(id)
+        !/whisper|tts|guard|safeguard|orpheus|playai|distil|compound|allam|deepseek-r1|qwen3\.8|qwen\/qwen3\.8/i.test(
+          id
+        )
     );
 
   const preferredOrder = [
     'llama-3.3-70b-versatile',
     'meta-llama/llama-4-maverick-17b-128e-instruct',
     'meta-llama/llama-4-scout-17b-16e-instruct',
+    'llama-3.1-8b-instant',
     'openai/gpt-oss-120b',
     'openai/gpt-oss-20b',
     'qwen/qwen3-32b',
-    'llama-3.1-8b-instant',
   ];
   const ranked = [
     ...preferredOrder.filter((id) => availableIds.includes(id)),
@@ -4039,10 +4726,83 @@ function isGroqModelAvailable(model: string): boolean {
   return Date.now() >= (groqModelCooldownUntil.get(model) ?? 0);
 }
 
+function parseGroqRetryAfterMs(errText: string, res: Response): number {
+  const headerVal = res.headers.get('retry-after');
+  if (headerVal) {
+    const secs = Number(headerVal);
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.ceil(secs * 1000);
+    }
+  }
+  const msMatch = errText.match(/try again in\s+(\d+(?:\.\d+)?)ms/i);
+  if (msMatch) {
+    return Math.ceil(Number(msMatch[1]));
+  }
+  const secMatch = errText.match(/try again in\s+(\d+(?:\.\d+)?)s/i);
+  if (secMatch) {
+    return Math.ceil(Number(secMatch[1]) * 1000);
+  }
+  return 20000;
+}
+
+let groqQueueTail: Promise<unknown> = Promise.resolve();
+let lastGroqCallAt = 0;
+
+function enqueueGroqRequest<T>(fn: () => Promise<T>, minGapMs = 220): Promise<T> {
+  const run = async () => {
+    const elapsed = Date.now() - lastGroqCallAt;
+    if (elapsed < minGapMs) {
+      await new Promise((r) => setTimeout(r, minGapMs - elapsed));
+    }
+    try {
+      return await fn();
+    } finally {
+      lastGroqCallAt = Date.now();
+    }
+  };
+  const next = groqQueueTail.then(run, run);
+  groqQueueTail = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
 function stripJsonCodeFence(raw: string): string {
   const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const match = withoutThink.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return match ? match[1].trim() : withoutThink;
+}
+
+function safeParseJsonObject(raw: string): Record<string, unknown> | null {
+  const cleaned = stripJsonCodeFence(raw);
+  if (!cleaned) return null;
+  try {
+    const parsed = JSON.parse(cleaned) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        const sliced = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as unknown;
+        if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) {
+          return sliced as Record<string, unknown>;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function safeParseTranslationsArray(raw: string): unknown[] {
+  const obj = safeParseJsonObject(raw);
+  if (!obj) return [];
+  return Array.isArray(obj.translations) ? obj.translations : [];
 }
 
 function compactTextForGroqLimit(text: string, maxChars: number): string {
@@ -4061,26 +4821,32 @@ async function callGroqJsonFallback(
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
   if (!groqApiKey) return null;
 
-  const models = await getAvailableGroqChatModels(groqApiKey);
-  if (models.length === 0) {
-    throw new Error('No active Groq chat models available for fallback.');
-  }
+  return enqueueGroqRequest(async () => {
+    const models = await getAvailableGroqChatModels(groqApiKey);
+    if (models.length === 0) {
+      throw new Error('No active Groq chat models available for fallback.');
+    }
 
-  const candidateModels = models.filter(isGroqModelAvailable);
-  const orderedModels = (candidateModels.length > 0 ? candidateModels : models).slice(0, 8);
+    const candidateModels = models.filter(isGroqModelAvailable);
+    let orderedModels = candidateModels.slice(0, 5);
+    if (orderedModels.length === 0) {
+      // If all models are cooling down, wait briefly if one unlocks soon; otherwise try soonest-ready model
+      const soonest = [...models]
+        .map((m) => ({ model: m, until: groqModelCooldownUntil.get(m) ?? 0 }))
+        .sort((a, b) => a.until - b.until);
+      const waitNeeded = soonest[0].until - Date.now();
+      if (waitNeeded > 0 && waitNeeded <= 5500) {
+        await new Promise((r) => setTimeout(r, waitNeeded + 150));
+      }
+      orderedModels = soonest.slice(0, 3).map((x) => x.model);
+    }
 
-  let currentSystem = systemInstruction;
-  let currentUser = userContent;
-  let lastErr: Error | null = null;
+    let currentSystem = systemInstruction;
+    let currentUser = userContent;
+    let lastErr: Error | null = null;
 
-  for (const model of orderedModels) {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${groqApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    for (const model of orderedModels) {
+      const payload: Record<string, unknown> = {
         model,
         temperature: 0.1,
         response_format: { type: 'json_object' },
@@ -4088,43 +4854,146 @@ async function callGroqJsonFallback(
           { role: 'system', content: currentSystem },
           { role: 'user', content: currentUser },
         ],
-      }),
-    });
-
-    if (res.ok) {
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
       };
-      const content = data.choices?.[0]?.message?.content;
-      if (content?.trim()) return stripJsonCodeFence(content);
-      continue;
+      if (model.startsWith('qwen/qwen3')) {
+        payload.reasoning_effort = 'none';
+      }
+
+      let res: Response;
+      try {
+        res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${groqApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10000),
+        });
+      } catch (fetchErr) {
+        lastErr = fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
+        continue;
+      }
+
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        } | null;
+        const content = data?.choices?.[0]?.message?.content;
+        if (content?.trim()) {
+          const cleaned = stripJsonCodeFence(content);
+          if (safeParseJsonObject(cleaned)) {
+            return cleaned;
+          }
+          lastErr = new Error(`Groq fallback (${model}) returned invalid JSON.`);
+        }
+        continue;
+      }
+
+      const errText = await res.text().catch(() => '');
+      lastErr = new Error(`Groq fallback (${model}) HTTP ${res.status}: ${errText || res.statusText}`);
+
+      if (res.status === 413) {
+        const nextSysCap =
+          currentSystem.length > 9000 ? 8500 : Math.max(4000, Math.floor(currentSystem.length * 0.65));
+        const nextUserCap =
+          currentUser.length > 3500 ? 3000 : Math.max(1200, Math.floor(currentUser.length * 0.7));
+        currentSystem = compactTextForGroqLimit(currentSystem, nextSysCap);
+        currentUser = compactTextForGroqLimit(currentUser, nextUserCap);
+        continue;
+      }
+
+      if (res.status === 429) {
+        const retryMs = parseGroqRetryAfterMs(errText, res);
+        const isDailyLimit = /per day|\bTPD\b|\bRPD\b/i.test(errText);
+        groqModelCooldownUntil.set(
+          model,
+          Date.now() + (isDailyLimit ? 15 * 60 * 1000 : Math.max(retryMs + 400, 4500))
+        );
+        continue;
+      }
+
+      if (res.status === 400 && errText.includes('json_validate_failed')) {
+        groqModelCooldownUntil.set(model, Date.now() + 10 * 60 * 1000);
+        continue;
+      }
+
+      if (res.status === 400 || res.status === 404 || res.status >= 500) {
+        continue;
+      }
+      throw lastErr;
     }
 
-    const errText = await res.text().catch(() => '');
-    lastErr = new Error(`Groq fallback (${model}) HTTP ${res.status}: ${errText || res.statusText}`);
+    throw lastErr || new Error('All Groq fallback models failed.');
+  });
+}
 
-    if (res.status === 413) {
-      // Trim payload progressively before trying the next Groq model so strict 6k–7k ITPM models can succeed
-      const nextSysCap = currentSystem.length > 9000 ? 8500 : Math.max(4000, Math.floor(currentSystem.length * 0.65));
-      const nextUserCap = currentUser.length > 3500 ? 3000 : Math.max(1200, Math.floor(currentUser.length * 0.7));
-      currentSystem = compactTextForGroqLimit(currentSystem, nextSysCap);
-      currentUser = compactTextForGroqLimit(currentUser, nextUserCap);
-      continue;
-    }
+function splitItemsForGroqTranslation(items: string[], maxItems = 10, maxChars = 1200): string[][] {
+  const batches: string[][] = [];
+  let current: string[] = [];
+  let charSum = 0;
 
-    if (res.status === 429) {
-      groqModelCooldownUntil.set(model, Date.now() + 60 * 1000);
-      continue;
+  for (const item of items) {
+    const itemLen = item.length + 6;
+    if (current.length > 0 && (current.length >= maxItems || charSum + itemLen > maxChars)) {
+      batches.push(current);
+      current = [];
+      charSum = 0;
     }
+    current.push(item);
+    charSum += itemLen;
+  }
+  if (current.length > 0) {
+    batches.push(current);
+  }
+  return batches;
+}
 
-    // Try next discovered model on model-level errors or transient server errors
-    if (res.status === 400 || res.status === 404 || res.status >= 500) {
-      continue;
+async function translateWithGroqBatched(opts: {
+  items: string[];
+  lang: SupportedLang;
+  targetLangName: string;
+  localizedPmKisan: string;
+  localizedApmc: string;
+  extraNote?: string;
+}): Promise<unknown[]> {
+  const { items, lang, targetLangName, localizedPmKisan, localizedApmc, extraNote } = opts;
+  if (items.length === 0) return [];
+
+  const compactSysPrompt = `Translate every JSON array string accurately into ${targetLangName} for Indian farmers.
+Return ONLY JSON: {"translations":[...]} with EXACT same length and order.
+Never mix other regional scripts or leave unnecessary English/(APMC)/(Spraying). Keep numbers, ₹, %, {{vars}}, URLs.
+${
+  lang !== 'en'
+    ? `Always write "PM-KISAN" as "${localizedPmKisan}" and "APMC"/"Agricultural Produce Market Committee" as "${localizedApmc}".`
+    : 'Preserve acronyms accurately.'
+}${extraNote ? `\n${extraNote}` : ''}`;
+
+  const batches = splitItemsForGroqTranslation(items, 10, 1200);
+  const out: unknown[] = new Array(items.length).fill('');
+  let offset = 0;
+
+  for (const batch of batches) {
+    try {
+      const raw =
+        (await callGroqJsonFallback(
+          compactSysPrompt,
+          `Translate JSON array (${batch.length} items) into ${targetLangName}:\n${JSON.stringify(batch)}`
+        )) || '';
+      const arr = raw.trim() ? safeParseTranslationsArray(raw) : [];
+      for (let i = 0; i < batch.length; i++) {
+        out[offset + i] = typeof arr[i] === 'string' ? arr[i] : '';
+      }
+    } catch (groqErr) {
+      console.warn(
+        'Groq translate fallback failed:',
+        groqErr instanceof Error ? groqErr.message : String(groqErr)
+      );
     }
-    throw lastErr;
+    offset += batch.length;
   }
 
-  throw lastErr || new Error('All Groq fallback models failed.');
+  return out;
 }
 
 async function translateUncachedStrings(
@@ -4149,7 +5018,7 @@ async function translateUncachedStrings(
     }
     const hit = cacheMap.get(item);
     if (hit !== undefined && !hasWrongIndianScript(hit, lang)) {
-      const normalizedHit = localizePmKisanInText(hit, lang);
+      const normalizedHit = localizePortalTermsInText(hit, lang);
       if (normalizedHit !== hit) {
         cacheMap.set(item, normalizedHit);
         scheduleTranslationCacheFlush();
@@ -4167,12 +5036,19 @@ async function translateUncachedStrings(
     return resolved;
   }
 
-  if (uncached.length > 55) {
+  const ai = getGeminiClient();
+  const geminiReady =
+    Boolean(ai) &&
+    (isGeminiModelAvailable('gemini-4-hydrogen') || isGeminiModelAvailable('gemini-3.1-flash-lite'));
+  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+
+  if (uncached.length > (geminiReady ? 55 : 24)) {
+    const stepSize = geminiReady ? 55 : 24;
     const chunks: string[][] = [];
-    for (let i = 0; i < uncached.length; i += 55) {
-      chunks.push(uncached.slice(i, i + 55));
+    for (let i = 0; i < uncached.length; i += stepSize) {
+      chunks.push(uncached.slice(i, i + stepSize));
     }
-    const CONCURRENCY = Math.min(4, chunks.length);
+    const CONCURRENCY = geminiReady ? Math.min(4, chunks.length) : 1;
     let nextIdx = 0;
     await Promise.all(
       Array.from({ length: CONCURRENCY }, async () => {
@@ -4186,8 +5062,6 @@ async function translateUncachedStrings(
     return resolved;
   }
 
-  const ai = getGeminiClient();
-  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
   if (!ai && !hasGroq) {
     throw Object.assign(
       new Error('Translation service is unavailable because GEMINI_API_KEY is not configured.'),
@@ -4197,16 +5071,17 @@ async function translateUncachedStrings(
 
   const targetLangName = getLanguageMeta(lang).aiLanguagePrompt;
   const localizedPmKisan = getLocalizedPmKisan(lang);
+  const localizedApmc = getLocalizedApmc(lang);
   const buildSystemPrompt = (extraNote = '') => `You are an expert agricultural & government-scheme translator. Translate each string in the input JSON array into natural, clear, accurate ${targetLangName} suitable for Indian farmers.
 Rules:
 1. Return ONLY a valid JSON object: {"translations": [...]} where "translations" is an array of strings of the EXACT same length and in the EXACT same order as the input array.
 2. NEVER mix or leave characters from any other regional Indian language script (e.g., never emit Kannada script inside Hindi, never emit Perso-Arabic script inside Devanagari Kashmiri, never emit Bengali script inside Devanagari Santali or Bodo, and never emit Gurmukhi inside Devanagari Dogri). Every regional character MUST strictly use ${targetLangName}.
-3. Translate ALL general English words, feature names (like "Weather & Spraying Planner", "Eligibility Checker", "Drip Irrigation"), government scheme names and descriptions, and agricultural concepts (like "AgTech", "Spraying", "Organic Farming") completely into ${targetLangName}. NEVER leave unnecessary English words or add parenthetical English glosses like "(Spraying)" or "(AgTech)".
+3. Translate ALL general English words, feature names (like "Weather & Spraying Planner", "Eligibility Checker", "Drip Irrigation"), government scheme names and descriptions, and agricultural concepts (like "AgTech", "Spraying", "Organic Farming") completely into ${targetLangName}. NEVER leave unnecessary English words or add parenthetical English glosses like "(Spraying)", "(AgTech)", or "(APMC)".
 4. Preserve numbers, measurements, currency symbols (₹), percentages, dates, template placeholders like {{name}}, and URLs accurately.
 5. ${
     lang !== 'en'
-      ? `ALWAYS translate "PM-KISAN" strictly into ${targetLangName} as "${localizedPmKisan}" (NEVER output English "PM-KISAN" or "(PM-KISAN)"). Keep only other widely recognized acronyms like PMFBY, KCC, PM-KUSUM, PMKSY, NPK, pH, GPS, AI when appropriate, explaining them in ${targetLangName}.`
-      : 'Keep official scheme/scientific acronyms like PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, NPK, pH, GPS, AI accurately.'
+      ? `ALWAYS translate "PM-KISAN" strictly into ${targetLangName} as "${localizedPmKisan}" (NEVER output English "PM-KISAN" or "(PM-KISAN)"). ALWAYS translate "APMC" and "Agricultural Produce Market Committee" strictly into ${targetLangName} as "${localizedApmc}" (NEVER output English "APMC" or "(APMC)" or phonetic transliterations). Also translate or transliterate place/map terms such as KVK, RSK, OpenStreetMap, OSRM, OpenRouteService, Seeds & Fertilizers, Mandi, and Raitha Samparka Kendra cleanly into ${targetLangName} with NO untranslated English words. Keep only scheme/scientific acronyms like PMFBY, KCC, PM-KUSUM, PMKSY, NPK, pH, GPS, AI when strictly appropriate.`
+      : 'Keep official scheme/scientific acronyms like PM-KISAN, APMC, PMFBY, KCC, PM-KUSUM, PMKSY, NPK, pH, GPS, AI accurately.'
   }
 6. Do not omit or merge any array element.${extraNote ? `\n${extraNote}` : ''}`;
 
@@ -4215,26 +5090,35 @@ Rules:
     extraNote = ''
   ): Promise<unknown[]> => {
     const sysPrompt = buildSystemPrompt(extraNote);
-    const callModel = (modelName: string) =>
-      ai!.models.generateContent({
-        model: modelName,
-        contents: JSON.stringify(itemsToTranslate),
-        config: {
-          systemInstruction: sysPrompt,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              translations: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
+    const callModel = (modelName: string) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        ai!.models.generateContent({
+          model: modelName,
+          contents: JSON.stringify(itemsToTranslate),
+          config: {
+            systemInstruction: sysPrompt,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                translations: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
               },
+              required: ['translations'],
             },
-            required: ['translations'],
           },
-        },
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Gemini translation timeout (${modelName})`)), 9000);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
       });
+    };
 
     let raw = '';
     if (ai) {
@@ -4262,30 +5146,30 @@ Rules:
       }
 
       if (!raw && hasGroq) {
-        try {
-          raw =
-            (await callGroqJsonFallback(
-              sysPrompt,
-              `Translate every string in this JSON array completely into ${targetLangName} and return {"translations": [...]}.\n${JSON.stringify(itemsToTranslate)}`
-            )) || '';
-        } catch (groqErr) {
-          console.warn('Groq translate fallback failed:', groqErr);
-        }
+        return translateWithGroqBatched({
+          items: itemsToTranslate,
+          lang,
+          targetLangName,
+          localizedPmKisan,
+          localizedApmc,
+          extraNote,
+        });
       }
-
-      if (!raw && lastGeminiErr) {
-        throw lastGeminiErr;
-      }
-    } else {
-      raw =
-        (await callGroqJsonFallback(
-          sysPrompt,
-          `Translate every string in this JSON array completely into ${targetLangName} and return {"translations": [...]}.\n${JSON.stringify(itemsToTranslate)}`
-        )) || '';
+    } else if (hasGroq) {
+      return translateWithGroqBatched({
+        items: itemsToTranslate,
+        lang,
+        targetLangName,
+        localizedPmKisan,
+        localizedApmc,
+        extraNote,
+      });
     }
 
-    const parsed = JSON.parse(stripJsonCodeFence(raw)) as { translations?: unknown[] };
-    return Array.isArray(parsed.translations) ? parsed.translations : [];
+    if (!raw.trim()) {
+      return [];
+    }
+    return safeParseTranslationsArray(raw);
   };
 
   const isAcceptableTranslation = (src: string, rawTr: string, tr: string): boolean => {
@@ -4294,11 +5178,20 @@ Rules:
 
     const trimmedSrc = src.trim();
     const isExemptAcronym =
-      /^(PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|APMC|KVK|NPK|DAP|SSP|MOP|FYM|PH|UV|GPS|AI|LED|FAQ|ID|OTP|SMS)$/i.test(
+      /^(PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|NPK|DAP|SSP|MOP|FYM|PH|UV|GPS|AI|LED|FAQ|ID|OTP|SMS)$/i.test(
         trimmedSrc
       );
-    if (!isExemptAcronym && /[A-Za-z]{3,}/.test(src)) {
-      if (rawTr === src || !hasTargetRegionalScript(tr, lang) || hasUnwantedEnglishInRegionalText(tr, lang)) {
+    const hasUntranslatedMapTerm =
+      /\b(?:APMC|A\.?P\.?M\.?C\.?|Agricultural\s+Produce\s+Market|KVK|RSK|OSM|OSRM|OpenStreetMap|OpenRouteService)\b/i.test(
+        tr
+      );
+    if (!isExemptAcronym && /[A-Za-z]{2,}/.test(src)) {
+      if (
+        rawTr === src ||
+        !hasTargetRegionalScript(tr, lang) ||
+        hasUnwantedEnglishInRegionalText(tr, lang) ||
+        hasUntranslatedMapTerm
+      ) {
         return false;
       }
     }
@@ -4310,7 +5203,7 @@ Rules:
 
   uncached.forEach((src, idx) => {
     const rawTr = typeof firstArr[idx] === 'string' ? firstArr[idx].trim() : '';
-    const tr = localizePmKisanInText(rawTr, lang);
+    const tr = localizePortalTermsInText(rawTr, lang);
     if (isAcceptableTranslation(src, rawTr, tr)) {
       cacheMap.set(src, tr);
       resolved[src] = tr;
@@ -4324,23 +5217,23 @@ Rules:
     try {
       const repairArr = await invokeTranslationBatch(
         repairItems,
-        `IMPORTANT REPAIR PASS: Previous output failed script purity for ${targetLangName}. Convert every single word strictly into ${targetLangName} (writing "PM-KISAN" as "${localizedPmKisan}") with ZERO untranslated English sentences and ZERO characters from Kannada, Bengali, Gurmukhi, or any other unrelated script.`
+        `IMPORTANT REPAIR PASS: Previous output failed script purity for ${targetLangName}. Convert every single word strictly into ${targetLangName} (writing "PM-KISAN" as "${localizedPmKisan}" and "APMC" as "${localizedApmc}") with ZERO untranslated English sentences and ZERO characters from Kannada, Bengali, Gurmukhi, or any other unrelated script.`
       );
       repairItems.forEach((src, idx) => {
         const rawTr = typeof repairArr[idx] === 'string' ? repairArr[idx].trim() : '';
-        const tr = localizePmKisanInText(rawTr, lang);
+        const tr = localizePortalTermsInText(rawTr, lang);
         if (isAcceptableTranslation(src, rawTr, tr)) {
           cacheMap.set(src, tr);
           resolved[src] = tr;
         } else if (tr && !hasWrongIndianScript(tr, lang) && (lang === 'en' || hasTargetRegionalScript(tr, lang))) {
           resolved[src] = tr;
         } else {
-          resolved[src] = localizePmKisanInText(src, lang);
+          resolved[src] = localizePortalTermsInText(src, lang);
         }
       });
     } catch {
       for (const src of repairItems) {
-        resolved[src] = localizePmKisanInText(src, lang);
+        resolved[src] = localizePortalTermsInText(src, lang);
       }
     }
   }
@@ -4366,33 +5259,42 @@ async function translateUncachedStringsWithNote(
     if (!ai && !hasGroq) return {};
     const targetLangName = getLanguageMeta(lang).aiLanguagePrompt;
     const localizedPmKisan = getLocalizedPmKisan(lang);
+    const localizedApmc = getLocalizedApmc(lang);
     const sysPrompt = `You are an expert agricultural translator. Rewrite and translate each string in the input JSON array so 100% of it is in natural, farmer-friendly ${targetLangName}.
 CRITICAL RULES:
 1. Return ONLY JSON: {"translations": [...]} with exact same length and order.
 2. ${customNote}
-3. NEVER leave English words/phrases like "Weather & Spraying Planner", "AgTech", "Drip Irrigation", "Eligibility Checker", "(Spraying)", "(Irrigation)", "(Harvesting)", or English sentences. Translate all government scheme names, descriptions, agricultural concepts, and interface concepts naturally into ${targetLangName}.
-4. ALWAYS write "PM-KISAN" strictly in ${targetLangName} as "${localizedPmKisan}" (NEVER output English "PM-KISAN" or "(PM-KISAN)"). Keep ONLY other official scheme acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC), essential symbols (NPK, pH, UV, GPS), and official .gov.in URLs.`;
-    const callCleanupModel = (modelName: string) =>
-      ai!.models.generateContent({
-        model: modelName,
-        contents: JSON.stringify(unique),
-        config: {
-          systemInstruction: sysPrompt,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              translations: { type: Type.ARRAY, items: { type: Type.STRING } },
+3. NEVER leave English words/phrases like "Weather & Spraying Planner", "AgTech", "Drip Irrigation", "Eligibility Checker", "(Spraying)", "(Irrigation)", "(Harvesting)", "(APMC)", or English sentences. Translate all government scheme names, descriptions, agricultural concepts, and interface concepts naturally into ${targetLangName}.
+4. ALWAYS write "PM-KISAN" strictly in ${targetLangName} as "${localizedPmKisan}" (NEVER output English "PM-KISAN" or "(PM-KISAN)") and ALWAYS write "APMC" and "Agricultural Produce Market Committee" strictly in ${targetLangName} as "${localizedApmc}" (NEVER output English "APMC" or "(APMC)"). Keep ONLY other official scheme acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC), essential symbols (NPK, pH, UV, GPS), and official .gov.in URLs.`;
+    const callCleanupModel = (modelName: string) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        ai!.models.generateContent({
+          model: modelName,
+          contents: JSON.stringify(unique),
+          config: {
+            systemInstruction: sysPrompt,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                translations: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ['translations'],
             },
-            required: ['translations'],
           },
-        },
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Gemini translation timeout (${modelName})`)), 9000);
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
       });
+    };
 
     let raw = '';
     if (ai) {
-      let lastGeminiErr: unknown = null;
       if (isGeminiModelAvailable('gemini-4-hydrogen')) {
         try {
           const response = await callCleanupModel('gemini-4-hydrogen');
@@ -4400,7 +5302,6 @@ CRITICAL RULES:
         } catch (firstErr) {
           markGeminiModelCooldown('gemini-4-hydrogen', firstErr);
           if (!isGeminiRetryableError(firstErr)) throw firstErr;
-          lastGeminiErr = firstErr;
         }
       }
       if (!raw && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
@@ -4410,24 +5311,51 @@ CRITICAL RULES:
         } catch (secondErr) {
           markGeminiModelCooldown('gemini-3.1-flash-lite', secondErr);
           if (!isGeminiRetryableError(secondErr)) throw secondErr;
-          lastGeminiErr = secondErr;
         }
       }
       if (!raw && hasGroq) {
-        raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
+        const groqArr = await translateWithGroqBatched({
+          items: unique,
+          lang,
+          targetLangName,
+          localizedPmKisan,
+          localizedApmc,
+          extraNote: customNote,
+        });
+        const out: Record<string, string> = {};
+        unique.forEach((src, i) => {
+          const rawTr = typeof groqArr[i] === 'string' ? groqArr[i].trim() : '';
+          const tr = localizePortalTermsInText(rawTr, lang);
+          if (tr && !hasWrongIndianScript(tr, lang)) {
+            out[src] = tr;
+          }
+        });
+        return out;
       }
-      if (!raw && lastGeminiErr) {
-        throw lastGeminiErr;
-      }
-    } else {
-      raw = (await callGroqJsonFallback(sysPrompt, JSON.stringify(unique))) || '';
+    } else if (hasGroq) {
+      const groqArr = await translateWithGroqBatched({
+        items: unique,
+        lang,
+        targetLangName,
+        localizedPmKisan,
+        localizedApmc,
+        extraNote: customNote,
+      });
+      const out: Record<string, string> = {};
+      unique.forEach((src, i) => {
+        const rawTr = typeof groqArr[i] === 'string' ? groqArr[i].trim() : '';
+        const tr = localizePortalTermsInText(rawTr, lang);
+        if (tr && !hasWrongIndianScript(tr, lang)) {
+          out[src] = tr;
+        }
+      });
+      return out;
     }
-    const parsed = JSON.parse(stripJsonCodeFence(raw)) as { translations?: unknown[] };
-    const arr = Array.isArray(parsed.translations) ? parsed.translations : [];
+    const arr = raw.trim() ? safeParseTranslationsArray(raw) : [];
     const out: Record<string, string> = {};
     unique.forEach((src, i) => {
       const rawTr = typeof arr[i] === 'string' ? arr[i].trim() : '';
-      const tr = localizePmKisanInText(rawTr, lang);
+      const tr = localizePortalTermsInText(rawTr, lang);
       if (tr && !hasWrongIndianScript(tr, lang)) {
         out[src] = tr;
       }
@@ -4453,12 +5381,17 @@ async function translateBatchServerSafe(
   try {
     const unique = Array.from(new Set(texts.filter((s) => typeof s === 'string' && s.trim())));
     if (unique.length === 0) return {};
+    const geminiReady =
+      Boolean(getGeminiClient()) &&
+      (isGeminiModelAvailable('gemini-4-hydrogen') ||
+        isGeminiModelAvailable('gemini-3.1-flash-lite'));
+    const stepSize = geminiReady ? 55 : 24;
     const chunks: string[][] = [];
-    for (let i = 0; i < unique.length; i += 55) {
-      chunks.push(unique.slice(i, i + 55));
+    for (let i = 0; i < unique.length; i += stepSize) {
+      chunks.push(unique.slice(i, i + stepSize));
     }
     const out: Record<string, string> = {};
-    const CONCURRENCY = Math.min(4, chunks.length);
+    const CONCURRENCY = geminiReady ? Math.min(4, chunks.length) : 1;
     let nextIdx = 0;
     await Promise.all(
       Array.from({ length: CONCURRENCY }, async () => {
@@ -4470,8 +5403,7 @@ async function translateBatchServerSafe(
       })
     );
     return out;
-  } catch (err) {
-    console.warn(`Non-fatal server localization fallback (${lang}):`, err);
+  } catch {
     return {};
   }
 }
@@ -5417,6 +6349,7 @@ Name: ${userProfile.fullName}, State: ${userProfile.state || 'Not set'}, Distric
 
     const langLabel = langMeta.aiLanguagePrompt;
     const localizedPmKisan = getLocalizedPmKisan(lang);
+    const localizedApmc = getLocalizedApmc(lang);
 
     const orderedRecent = [...recentMsgs].reverse();
     const foreignHistoryMsgs = orderedRecent
@@ -5433,7 +6366,7 @@ Name: ${userProfile.fullName}, State: ${userProfile.state || 'Not set'}, Distric
 
     const historyText = orderedRecent
       .map((m) => {
-        const cleanContent = localizePmKisanInText(historyTrMap[m.content] || m.content, lang);
+        const cleanContent = localizePortalTermsInText(historyTrMap[m.content] || m.content, lang);
         return `${m.role === 'user' ? 'Farmer' : 'Assistant'}: ${cleanContent}`;
       })
       .join('\n');
@@ -5444,12 +6377,12 @@ You know EVERYTHING about the KRISHI SANGRAH website: every page, tool (Eligibil
 CRITICAL LANGUAGE ENFORCEMENT RULE:
 The currently selected website language is ${langLabel}.
 1. You MUST write 100% of your "reply" AND 100% of every "links[].label" strictly and naturally in ${langLabel}, using warm, concise, clear farmer-friendly language.
-2. NEVER output English sentences, English headings, English UI/tool/page names (such as "Weather & Spraying Planner", "Real-Time Weather & Daily Activity Planner", "Eligibility Checker", "Farmer Dashboard", "Modern & Foreign AgTech", "Drip Irrigation", "Organic Farming", "Inorganic Farming", or "KRISHI SANGRAH" in English letters when a natural localized name exists), and NEVER append English words in parentheses like "(Spraying)", "(Irrigation)", "(Harvesting)", "(Drip Irrigation)", or "(AgTech)".
+2. NEVER output English sentences, English headings, English UI/tool/page names (such as "Weather & Spraying Planner", "Real-Time Weather & Daily Activity Planner", "Eligibility Checker", "Farmer Dashboard", "Modern & Foreign AgTech", "Drip Irrigation", "Organic Farming", "Inorganic Farming", or "KRISHI SANGRAH" in English letters when a natural localized name exists), and NEVER append English words in parentheses like "(Spraying)", "(Irrigation)", "(Harvesting)", "(Drip Irrigation)", "(AgTech)", or "(APMC)".
 3. Translate ALL government scheme names, scheme descriptions, benefits, eligibility rules, and agricultural/technical terminology (AgTech, drip irrigation, spraying planner, polyhouse, hydroponics, soil reclamation, biofertilizers, integrated nutrient management) completely into ${langLabel}.
 4. ${
       lang !== 'en'
-        ? `ALWAYS write "PM-KISAN" strictly in ${langLabel} as "${localizedPmKisan}" (NEVER write English "PM-KISAN" or "(PM-KISAN)" anywhere in "reply" or "links[].label"). Keep ONLY other widely recognized official scheme acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs (such as pmkisan.gov.in) when helpful, explaining everything clearly in ${langLabel}.`
-        : 'Keep official scheme acronyms (such as PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs when helpful.'
+        ? `ALWAYS write "PM-KISAN" strictly in ${langLabel} as "${localizedPmKisan}" (NEVER write English "PM-KISAN" or "(PM-KISAN)"). ALWAYS write "APMC" and "Agricultural Produce Market Committee" strictly in ${langLabel} as "${localizedApmc}" (NEVER write English "APMC" or "(APMC)"). Keep ONLY other widely recognized official scheme acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs (such as pmkisan.gov.in) when helpful, explaining everything clearly in ${langLabel}.`
+        : 'Keep official scheme acronyms (such as PM-KISAN, APMC, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs when helpful.'
     } NEVER write raw ASCII internal route paths (like /dashboard, /schemes, /eligibility, or /agriculture/technology) inside the "reply" prose — refer to pages strictly in ${langLabel} and put ASCII routes ONLY inside "links[].path".
 5. NEVER respond in a different or unrelated language, and NEVER mix multiple Indian languages or scripts together (for example, NEVER put Kannada words inside Hindi, or Hindi words inside Kannada), even if previous conversation turns or the farmer's message contain words from another language.
 
@@ -5551,7 +6484,7 @@ ${agriContext}`;
     const groqHistoryText = orderedRecent
       .slice(-4)
       .map((m) => {
-        const cleanContent = localizePmKisanInText(historyTrMap[m.content] || m.content, lang);
+        const cleanContent = localizePortalTermsInText(historyTrMap[m.content] || m.content, lang);
         return `${m.role === 'user' ? 'Farmer' : 'Assistant'}: ${clipText(cleanContent, 400)}`;
       })
       .join('\n');
@@ -5566,8 +6499,8 @@ The selected website language is ${langLabel}.
 1. Write 100% of "reply" and 100% of every "links[].label" strictly and naturally in ${langLabel} (warm, clear farmer-friendly tone).
 2. ${
       lang !== 'en'
-        ? `NEVER output English sentences, UI/tool names, or English words in parentheses; translate ALL government scheme names, descriptions, and farming/platform terms completely into ${langLabel}. ALWAYS write "PM-KISAN" strictly as "${localizedPmKisan}" (NEVER English "PM-KISAN" or "(PM-KISAN)"). Keep ONLY other official acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC, NPK, pH, GPS) and .gov.in URLs.`
-        : 'Keep official acronyms (PM-KISAN, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, APMC, KVK, CSC, NPK, pH, GPS) and .gov.in URLs.'
+        ? `NEVER output English sentences, UI/tool names, or English words in parentheses; translate ALL government scheme names, descriptions, and farming/platform terms completely into ${langLabel}. ALWAYS write "PM-KISAN" strictly as "${localizedPmKisan}" (NEVER English "PM-KISAN" or "(PM-KISAN)") and ALWAYS write "APMC" strictly as "${localizedApmc}" (NEVER English "APMC" or "(APMC)"). Keep ONLY other official acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC, NPK, pH, GPS) and .gov.in URLs.`
+        : 'Keep official acronyms (PM-KISAN, APMC, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC, NPK, pH, GPS) and .gov.in URLs.'
     } Put ASCII routes ONLY inside "links[].path", never in "reply".
 3. NEVER mix unrelated regional scripts/languages.
 GROUNDING RULES:
@@ -5698,13 +6631,13 @@ Return ONLY valid JSON:
         replyText = fallbackEn;
       } else {
         const trMap = await translateBatchServerSafe(lang, [fallbackEn]);
-        replyText = localizePmKisanInText(trMap[fallbackEn] || fallbackEn, lang);
+        replyText = localizePortalTermsInText(trMap[fallbackEn] || fallbackEn, lang);
       }
     } else {
-      replyText = localizePmKisanInText(replyText, lang);
+      replyText = localizePortalTermsInText(replyText, lang);
       navLinks = navLinks.map((lnk) => ({
         ...lnk,
-        label: localizePmKisanInText(lnk.label, lang),
+        label: localizePortalTermsInText(lnk.label, lang),
       }));
 
       // Enforce strict single-language script purity and remove leaked English UI/technical words
@@ -5726,14 +6659,14 @@ Return ONLY valid JSON:
         const cleanMap = await translateUncachedStringsWithNote(
           lang,
           dirtyTexts,
-          `Convert every remaining English phrase, government scheme name or description, UI tool name, agricultural term, or parenthetical English gloss strictly into ${langLabel}, writing "PM-KISAN" as "${localizedPmKisan}" (never English "PM-KISAN") and removing unnecessary English words.`
+          `Convert every remaining English phrase, government scheme name or description, UI tool name, agricultural term, or parenthetical English gloss strictly into ${langLabel}, writing "PM-KISAN" as "${localizedPmKisan}" and "APMC" as "${localizedApmc}" (never English "PM-KISAN" or "APMC") and removing unnecessary English words.`
         );
         if (cleanMap[replyText]) {
-          replyText = localizePmKisanInText(cleanMap[replyText], lang);
+          replyText = localizePortalTermsInText(cleanMap[replyText], lang);
         }
         navLinks = navLinks.map((lnk) => ({
           ...lnk,
-          label: localizePmKisanInText(cleanMap[lnk.label] || lnk.label, lang),
+          label: localizePortalTermsInText(cleanMap[lnk.label] || lnk.label, lang),
         }));
       }
     }

@@ -31,6 +31,7 @@ import {
   searchNearbyAgriPlacesWithMeta,
 } from '../services/api';
 import { getNormalizedLang } from '../translations/i18n';
+import { hasWrongIndianScript, localizePortalTermsInText } from '../translations/languages';
 import { AgriServicesMap } from '../components/AgriServicesMap';
 import type { AgriPlaceItem, RouteInfo, WeatherReport } from '../types';
 
@@ -96,6 +97,7 @@ export const AgriMapPage: React.FC = () => {
 
   const [center, setCenter] = useState<{ lat: number; lng: number }>(DEFAULT_CENTER);
   const [centerLabel, setCenterLabel] = useState<string>(initialLocation);
+  const [canonicalCenterLabel, setCanonicalCenterLabel] = useState<string>(initialLocation);
   const [weatherSummary, setWeatherSummary] = useState<WeatherReport | null>(null);
   const [places, setPlaces] = useState<AgriPlaceItem[]>([]);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -120,8 +122,10 @@ export const AgriMapPage: React.FC = () => {
 
   const initializedRef = useRef(false);
   const hasResolvedLocationRef = useRef(false);
+  const lastLocationSourceRef = useRef<'text' | 'gps'>('text');
   const lastGeocodedInputRef = useRef(initialLocation.trim());
   const searchSeqRef = useRef(0);
+  const weatherSeqRef = useRef(0);
 
   const haversineKm = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
     const earthRadiusKm = 6371;
@@ -217,31 +221,35 @@ export const AgriMapPage: React.FC = () => {
       if (seq !== searchSeqRef.current) return;
 
       const nextCenter = { lat: geo.latitude, lng: geo.longitude };
+      const isGpsLookup = params.lat !== undefined && params.lng !== undefined;
       hasResolvedLocationRef.current = true;
+      lastLocationSourceRef.current = isGpsLookup ? 'gps' : 'text';
       lastGeocodedInputRef.current = (params.location || geo.locationName || '').trim();
       setCenter(nextCenter);
       setCenterLabel(geo.locationName);
-      if (params.lat !== undefined && params.lng !== undefined && geo.locationName) {
-        setLocationInput(geo.locationName);
-        lastGeocodedInputRef.current = geo.locationName.trim();
+      setCanonicalCenterLabel(geo.canonicalLocationName);
+      if (isGpsLookup || params.location === initialLocation) {
+        if (geo.locationName) {
+          setLocationInput(geo.locationName);
+          lastGeocodedInputRef.current = geo.locationName.trim();
+        }
       }
 
-      // Fetch weather non-blockingly using exact same coordinates
+      // Fetch weather non-blockingly using exact same coordinates & canonical location name
+      const wSeq = ++weatherSeqRef.current;
       void fetchWeather({
         lat: nextCenter.lat,
         lng: nextCenter.lng,
-        locationName: geo.locationName,
+        locationName: geo.canonicalLocationName,
         lang,
       })
         .then((weatherData) => {
-          if (seq === searchSeqRef.current) {
+          if (seq === searchSeqRef.current && wSeq === weatherSeqRef.current) {
             setWeatherSummary(weatherData);
           }
         })
         .catch(() => {
-          if (seq === searchSeqRef.current) {
-            setWeatherSummary(null);
-          }
+          // Keep existing summary cleared only if search fails completely
         });
 
       await runSearchForCenter(nextCenter, queryInputParam, radius, lang, categoryId);
@@ -270,22 +278,42 @@ export const AgriMapPage: React.FC = () => {
         AGRI_CATEGORIES[0].id
       );
     } else if (hasResolvedLocationRef.current) {
-      // Preserve loaded places & markers without triggering Overpass reload on language switch.
-      // Only silently refresh geocode/weather label if current text carries another regional script.
-      const needsRelocalizedWeather = Boolean(
-        weatherSummary?.current?.conditionText &&
-          /[^\x00-\x7F]/.test(weatherSummary.current.conditionText)
-      );
-      if (needsRelocalizedWeather) {
-        void fetchWeather({
-          lat: center.lat,
-          lng: center.lng,
-          locationName: centerLabel,
-          lang: currentLang,
+      // Refresh localized weather & center label cleanly on language switch without changing the selected location coordinates
+      const wSeq = ++weatherSeqRef.current;
+      void fetchWeather({
+        lat: center.lat,
+        lng: center.lng,
+        locationName: canonicalCenterLabel,
+        lang: currentLang,
+      })
+        .then((w) => {
+          if (wSeq === weatherSeqRef.current) {
+            setWeatherSummary(w);
+          }
         })
-          .then((w) => setWeatherSummary(w))
-          .catch(() => {});
-      }
+        .catch(() => {});
+
+      const geocodeParams =
+        lastLocationSourceRef.current === 'gps'
+          ? { lat: center.lat, lng: center.lng, lang: currentLang }
+          : { location: canonicalCenterLabel, lang: currentLang };
+
+      void geocodeLocation(geocodeParams)
+        .then((geo) => {
+          const prevDisplay = centerLabel.trim();
+          setCenterLabel(geo.locationName);
+          if (geo.canonicalLocationName && lastLocationSourceRef.current === 'gps') {
+            setCanonicalCenterLabel(geo.canonicalLocationName);
+          }
+          if (
+            locationInput.trim() === prevDisplay ||
+            locationInput.trim() === lastGeocodedInputRef.current
+          ) {
+            setLocationInput(geo.locationName);
+            lastGeocodedInputRef.current = geo.locationName.trim();
+          }
+        })
+        .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentLang]);
@@ -300,13 +328,15 @@ export const AgriMapPage: React.FC = () => {
 
   const dynamicTexts = useMemo(() => {
     const placeMap = new Map<string, AgriPlaceItem>();
-    for (const p of [...paginatedPlaces, ...places.slice(0, 15)]) {
+    for (const p of [...paginatedPlaces, ...places]) {
       placeMap.set(p.id, p);
     }
     return [
-      centerLabel,
+      canonicalCenterLabel,
       weatherSummary?.locationName,
-      weatherSummary?.current?.conditionText,
+      weatherSummary?.current?.conditionText || 'Clear',
+      activeRoute?.provider,
+      customQuery.trim() || undefined,
       ...Array.from(placeMap.values()).flatMap((p) => [
         p.name,
         p.address,
@@ -315,7 +345,7 @@ export const AgriMapPage: React.FC = () => {
         p.district,
       ]),
     ];
-  }, [centerLabel, weatherSummary, paginatedPlaces, places]);
+  }, [canonicalCenterLabel, weatherSummary, activeRoute?.provider, customQuery, paginatedPlaces, places]);
 
   const tr = useTranslatedTexts(dynamicTexts);
 
@@ -323,13 +353,13 @@ export const AgriMapPage: React.FC = () => {
     () =>
       places.map((p) => ({
         ...p,
-        name: tr(p.name),
-        address: tr(p.address),
-        primaryType: p.primaryType ? tr(p.primaryType) : p.primaryType,
-        village: p.village ? tr(p.village) : p.village,
-        district: p.district ? tr(p.district) : p.district,
+        name: localizePortalTermsInText(tr(p.name), currentLang),
+        address: localizePortalTermsInText(tr(p.address), currentLang),
+        primaryType: p.primaryType ? localizePortalTermsInText(tr(p.primaryType), currentLang) : p.primaryType,
+        village: p.village ? localizePortalTermsInText(tr(p.village), currentLang) : p.village,
+        district: p.district ? localizePortalTermsInText(tr(p.district), currentLang) : p.district,
       })),
-    [places, tr]
+    [places, tr, currentLang]
   );
 
   const handleSelectPlaceFromMap = (place: AgriPlaceItem | null) => {
@@ -547,7 +577,36 @@ export const AgriMapPage: React.FC = () => {
     }
   };
 
-  const displayCenterLabel = tr(centerLabel);
+  const translatedCanonicalCenter = tr(canonicalCenterLabel);
+  const rawDisplayCenter =
+    currentLang === 'en'
+      ? canonicalCenterLabel
+      : translatedCanonicalCenter !== canonicalCenterLabel
+      ? translatedCanonicalCenter
+      : hasWrongIndianScript(centerLabel, currentLang)
+      ? canonicalCenterLabel
+      : centerLabel;
+  const displayCenterLabel = localizePortalTermsInText(rawDisplayCenter, currentLang);
+
+  const localizedWeatherName = weatherSummary?.locationName
+    ? !hasWrongIndianScript(weatherSummary.locationName, currentLang)
+      ? localizePortalTermsInText(tr(weatherSummary.locationName), currentLang)
+      : displayCenterLabel
+    : displayCenterLabel;
+
+  const localizedWeatherCondition = weatherSummary?.current?.conditionText
+    ? !hasWrongIndianScript(weatherSummary.current.conditionText, currentLang)
+      ? tr(weatherSummary.current.conditionText)
+      : t('weather.statuses.Optimal')
+    : tr('Clear');
+
+  const formatRouteProvider = (provider: string) => {
+    const lower = provider.trim().toLowerCase();
+    if (lower === 'openrouteservice') return t('agriMap.providerOrs');
+    if (lower === 'openstreetmap osrm') return t('agriMap.providerOsrm');
+    if (lower === 'direct estimate') return t('agriMap.providerDirect');
+    return <TranslatedText text={provider} />;
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-8 space-y-5">
@@ -567,18 +626,21 @@ export const AgriMapPage: React.FC = () => {
             <CloudSun className="w-8 h-8 text-[#F47721] shrink-0" aria-hidden="true" />
             <div>
               <div className="text-xs font-semibold text-[#17613A] line-clamp-1 max-w-[220px]">
-                {tr(weatherSummary.locationName)}
+                {localizedWeatherName}
               </div>
               <div className="text-sm font-bold text-[#303030] tabular-nums">
                 {weatherSummary.current.temperatureC !== null &&
                 weatherSummary.current.temperatureC !== undefined
                   ? `${Math.round(weatherSummary.current.temperatureC)}°C`
                   : '--'}{' '}
-                · {tr(weatherSummary.current.conditionText || 'Clear')}
+                · {localizedWeatherCondition}
               </div>
               <div className="text-[11px] text-[#207747] tabular-nums">
                 {t('agriMap.rainChance', { pct: weatherSummary.current.rainProbability ?? 0 })} ·{' '}
-                {center.lat.toFixed(2)}°N, {center.lng.toFixed(2)}°E
+                {Math.abs(center.lat).toFixed(2)}°
+                {center.lat >= 0 ? t('agriMap.northShort') : t('agriMap.southShort')},{' '}
+                {Math.abs(center.lng).toFixed(2)}°
+                {center.lng >= 0 ? t('agriMap.eastShort') : t('agriMap.westShort')}
               </div>
             </div>
           </div>
@@ -750,7 +812,7 @@ export const AgriMapPage: React.FC = () => {
                   min: Math.max(1, Math.round(activeRoute.durationMin)),
                 })}{' '}
                 <span className="font-normal text-[#303030]/70">
-                  (<TranslatedText text={activeRoute.provider} />)
+                  ({formatRouteProvider(activeRoute.provider)})
                 </span>
               </span>
               <button
@@ -782,7 +844,9 @@ export const AgriMapPage: React.FC = () => {
             <div>
               <h2 className="text-base font-bold text-[#17613A]">
                 {customQuery.trim()
-                  ? t('agriMap.resultsFor', { query: customQuery.trim() })
+                  ? t('agriMap.resultsFor', {
+                      query: localizePortalTermsInText(tr(customQuery.trim()), currentLang),
+                    })
                   : t(`agriMap.categories.${selectedCategory.id}`)}
               </h2>
               <p className="text-xs text-[#303030]/70">

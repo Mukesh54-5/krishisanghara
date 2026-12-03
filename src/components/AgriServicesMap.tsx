@@ -53,7 +53,8 @@ function createPinIcon(options: {
 function buildCenterPopupElement(
   titleLabel: string,
   centerLabel: string,
-  center: { lat: number; lng: number }
+  center: { lat: number; lng: number },
+  compass: { northShort: string; southShort: string; eastShort: string; westShort: string }
 ): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'p-0.5 text-[#303030] min-w-[180px]';
@@ -70,7 +71,9 @@ function buildCenterPopupElement(
 
   const coords = document.createElement('div');
   coords.className = 'text-[11px] text-[#303030]/75 tabular-nums mt-0.5';
-  coords.textContent = `${center.lat.toFixed(4)}°N, ${center.lng.toFixed(4)}°E`;
+  const latDir = center.lat >= 0 ? compass.northShort : compass.southShort;
+  const lngDir = center.lng >= 0 ? compass.eastShort : compass.westShort;
+  coords.textContent = `${Math.abs(center.lat).toFixed(4)}°${latDir}, ${Math.abs(center.lng).toFixed(4)}°${lngDir}`;
   wrapper.appendChild(coords);
 
   return wrapper;
@@ -299,7 +302,12 @@ export const AgriServicesMap: React.FC<AgriServicesMapProps> = ({
       zIndexOffset: 600,
     }).addTo(overlay);
     centerMarker.bindPopup(
-      buildCenterPopupElement(t('agriMap.selectedLocation'), resolvedCenterLabel, center),
+      buildCenterPopupElement(t('agriMap.selectedLocation'), resolvedCenterLabel, center, {
+        northShort: t('agriMap.northShort'),
+        southShort: t('agriMap.southShort'),
+        eastShort: t('agriMap.eastShort'),
+        westShort: t('agriMap.westShort'),
+      }),
       { maxWidth: 260 }
     );
 

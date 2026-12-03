@@ -10,7 +10,7 @@ import type {
   WeatherReport,
   WebsiteSearchResults,
 } from '../types';
-import type { SupportedPortalLang } from '../translations/languages';
+import { normalizePortalLangCode, type SupportedPortalLang } from '../translations/languages';
 
 function authHeaders(token?: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -223,8 +223,9 @@ export async function fetchWeather(params: {
     qs.set('lang', params.lang);
   }
 
-  const res = await fetch(`/api/weather?${qs.toString()}`);
-  const data = await res.json().catch(() => ({}));
+  const { res, data } = await fetchJsonWithRetry<
+    Partial<WeatherReport> & { error?: string }
+  >(`/api/weather?${qs.toString()}`, undefined, 2);
 
   if (res.status === 429) {
     throw new Error(
@@ -261,7 +262,15 @@ export async function fetchWeather(params: {
 
 const clientGeocodeCache = new Map<
   string,
-  { expiresAt: number; data: { latitude: number; longitude: number; locationName: string } }
+  {
+    expiresAt: number;
+    data: {
+      latitude: number;
+      longitude: number;
+      locationName: string;
+      canonicalLocationName: string;
+    };
+  }
 >();
 const clientPlacesCache = new Map<
   string,
@@ -303,7 +312,12 @@ export async function geocodeLocation(params: {
   lat?: number;
   lng?: number;
   lang?: string;
-}): Promise<{ latitude: number; longitude: number; locationName: string }> {
+}): Promise<{
+  latitude: number;
+  longitude: number;
+  locationName: string;
+  canonicalLocationName: string;
+}> {
   const qs = new URLSearchParams();
   if (params.lat !== undefined && params.lng !== undefined) {
     qs.set('lat', String(params.lat));
@@ -325,6 +339,7 @@ export async function geocodeLocation(params: {
     latitude?: number;
     longitude?: number;
     locationName?: string;
+    canonicalLocationName?: string;
     error?: string;
   }>(`/api/maps/geocode?${qs.toString()}`);
 
@@ -338,10 +353,18 @@ export async function geocodeLocation(params: {
     throw new Error(data?.error || 'Unable to resolve the requested location.');
   }
 
+  const resolvedLocationName = data.locationName || params.location || 'India';
+  const canonicalName = data.canonicalLocationName || resolvedLocationName;
+  const normLang = normalizePortalLangCode(params.lang);
+  if (normLang !== 'en' && canonicalName && resolvedLocationName && canonicalName !== resolvedLocationName) {
+    mergeIntoBundleMemoryCache(normLang, { [canonicalName]: resolvedLocationName });
+  }
+
   const result = {
     latitude: data.latitude,
     longitude: data.longitude,
-    locationName: data.locationName || params.location || 'India',
+    locationName: resolvedLocationName,
+    canonicalLocationName: canonicalName,
   };
   clientGeocodeCache.set(cacheKey, {
     expiresAt: Date.now() + 15 * 60 * 1000,
@@ -371,6 +394,7 @@ export async function searchNearbyAgriPlacesWithMeta(payload: {
   const { res, data } = await fetchJsonWithRetry<{
     places?: AgriPlaceItem[];
     partialWarning?: string;
+    preTranslations?: Record<string, string>;
     error?: string | { status?: string; message?: string };
   }>('/api/maps/places', {
     method: 'POST',
@@ -392,6 +416,11 @@ export async function searchNearbyAgriPlacesWithMeta(payload: {
         ? data.error
         : data?.error?.message || 'Unable to search nearby agricultural services.';
     throw new Error(errMessage);
+  }
+
+  const normLang = normalizePortalLangCode(payload.languageCode);
+  if (normLang !== 'en' && data?.preTranslations && typeof data.preTranslations === 'object') {
+    mergeIntoBundleMemoryCache(normLang, data.preTranslations);
   }
 
   const out = {
