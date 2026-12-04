@@ -1,8 +1,8 @@
 import bcrypt from 'bcryptjs';
-import { count, eq, notInArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { agricultureItems, farmerProfiles, schemes, users } from './schema.ts';
-import { INITIAL_AGRICULTURE_ITEMS, INITIAL_SCHEMES } from './seedData.ts';
+import { INITIAL_AGRICULTURE_ITEMS, INITIAL_SCHEMES, type SeedAgricultureItem } from './seedData.ts';
 
 let seedPromise: Promise<void> | null = null;
 let seeded = false;
@@ -110,66 +110,7 @@ async function runSeed() {
     );
   }
 
-  const [{ value: agriCount }] = await db
-    .select({ value: count() })
-    .from(agricultureItems);
-
-  const existingAgri = await db
-    .select({ slug: agricultureItems.slug, imageUrl: agricultureItems.imageUrl })
-    .from(agricultureItems);
-  const existingAgriMap = new Map(existingAgri.map((a) => [a.slug, a]));
-
-  if (Number(agriCount) !== INITIAL_AGRICULTURE_ITEMS.length) {
-    const validAgriSlugs = INITIAL_AGRICULTURE_ITEMS.map((i) => i.slug);
-    if (validAgriSlugs.length > 0 && Number(agriCount) > 0) {
-      await db
-        .delete(agricultureItems)
-        .where(notInArray(agricultureItems.slug, validAgriSlugs));
-    }
-
-    const missingAgri = INITIAL_AGRICULTURE_ITEMS.filter((i) => !existingAgriMap.has(i.slug));
-
-    if (missingAgri.length > 0) {
-      const INSERT_CHUNK = 100;
-      for (let i = 0; i < missingAgri.length; i += INSERT_CHUNK) {
-        const batch = missingAgri.slice(i, i + INSERT_CHUNK);
-        await db
-          .insert(agricultureItems)
-          .values(
-            batch.map((item) => ({
-              slug: item.slug,
-              section: item.section,
-              title: item.title,
-              subtitle: item.subtitle,
-              summary: item.summary,
-              imageUrl: item.imageUrl,
-              details: item.details,
-              highlights: item.highlights,
-            }))
-          )
-          .onConflictDoNothing({ target: agricultureItems.slug });
-      }
-    }
-  }
-
-  const staleAgri = INITIAL_AGRICULTURE_ITEMS.filter((item) => {
-    const dbItem = existingAgriMap.get(item.slug);
-    return dbItem && dbItem.imageUrl !== item.imageUrl;
-  });
-
-  if (staleAgri.length > 0) {
-    const CHUNK = 25;
-    for (let i = 0; i < staleAgri.length; i += CHUNK) {
-      await Promise.all(
-        staleAgri.slice(i, i + CHUNK).map((item) =>
-          db
-            .update(agricultureItems)
-            .set({ imageUrl: item.imageUrl })
-            .where(eq(agricultureItems.slug, item.slug))
-        )
-      );
-    }
-  }
+  await syncAgricultureItems(db);
 
   // Ensure demo admin account exists for project evaluation
   const adminEmail = 'admin@farmerportal.edu';
@@ -213,6 +154,147 @@ async function runSeed() {
   }
 
   seeded = true;
+}
+
+function detailsEqual(
+  a: Record<string, string> | null | undefined,
+  b: Record<string, string>
+): boolean {
+  if (!a || typeof a !== 'object') return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of bKeys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function arraysEqual(a: string[] | null | undefined, b: string[]): boolean {
+  if (!Array.isArray(a) || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function agricultureRowDiffers(
+  dbRow: {
+    section: string;
+    title: string;
+    subtitle: string;
+    summary: string;
+    imageUrl: string | null;
+    details: Record<string, string> | null;
+    highlights: string[] | null;
+  },
+  canonical: SeedAgricultureItem
+): boolean {
+  return (
+    dbRow.section !== canonical.section ||
+    dbRow.title !== canonical.title ||
+    dbRow.subtitle !== canonical.subtitle ||
+    dbRow.summary !== canonical.summary ||
+    dbRow.imageUrl !== canonical.imageUrl ||
+    !detailsEqual(dbRow.details, canonical.details) ||
+    !arraysEqual(dbRow.highlights, canonical.highlights)
+  );
+}
+
+export async function syncAgricultureItems(
+  targetDb = db,
+  canonicalItems: readonly SeedAgricultureItem[] = INITIAL_AGRICULTURE_ITEMS
+): Promise<{ deleted: number; inserted: number; updated: number }> {
+  const existingAgri = await targetDb
+    .select({
+      slug: agricultureItems.slug,
+      section: agricultureItems.section,
+      title: agricultureItems.title,
+      subtitle: agricultureItems.subtitle,
+      summary: agricultureItems.summary,
+      imageUrl: agricultureItems.imageUrl,
+      details: agricultureItems.details,
+      highlights: agricultureItems.highlights,
+    })
+    .from(agricultureItems);
+
+  const canonicalSlugSet = new Set(canonicalItems.map((i) => i.slug));
+  const existingAgriMap = new Map(existingAgri.map((a) => [a.slug, a]));
+
+  const removedSlugs = existingAgri
+    .filter((row) => !canonicalSlugSet.has(row.slug))
+    .map((row) => row.slug);
+
+  if (removedSlugs.length > 0) {
+    const CHUNK = 25;
+    for (let i = 0; i < removedSlugs.length; i += CHUNK) {
+      await Promise.all(
+        removedSlugs.slice(i, i + CHUNK).map((slug) =>
+          targetDb.delete(agricultureItems).where(eq(agricultureItems.slug, slug))
+        )
+      );
+    }
+    for (const slug of removedSlugs) {
+      existingAgriMap.delete(slug);
+    }
+  }
+
+  const missingAgri = canonicalItems.filter((i) => !existingAgriMap.has(i.slug));
+
+  if (missingAgri.length > 0) {
+    const INSERT_CHUNK = 100;
+    for (let i = 0; i < missingAgri.length; i += INSERT_CHUNK) {
+      const batch = missingAgri.slice(i, i + INSERT_CHUNK);
+      await targetDb
+        .insert(agricultureItems)
+        .values(
+          batch.map((item) => ({
+            slug: item.slug,
+            section: item.section,
+            title: item.title,
+            subtitle: item.subtitle,
+            summary: item.summary,
+            imageUrl: item.imageUrl,
+            details: item.details,
+            highlights: item.highlights,
+          }))
+        )
+        .onConflictDoNothing({ target: agricultureItems.slug });
+    }
+  }
+
+  const staleAgri = canonicalItems.filter((item) => {
+    const dbItem = existingAgriMap.get(item.slug);
+    return dbItem && agricultureRowDiffers(dbItem, item);
+  });
+
+  if (staleAgri.length > 0) {
+    const CHUNK = 25;
+    for (let i = 0; i < staleAgri.length; i += CHUNK) {
+      await Promise.all(
+        staleAgri.slice(i, i + CHUNK).map((item) =>
+          targetDb
+            .update(agricultureItems)
+            .set({
+              section: item.section,
+              title: item.title,
+              subtitle: item.subtitle,
+              summary: item.summary,
+              imageUrl: item.imageUrl,
+              details: item.details,
+              highlights: item.highlights,
+            })
+            .where(eq(agricultureItems.slug, item.slug))
+        )
+      );
+    }
+  }
+
+  return {
+    deleted: removedSlugs.length,
+    inserted: missingAgri.length,
+    updated: staleAgri.length,
+  };
 }
 
 export async function ensureSeeded(): Promise<void> {

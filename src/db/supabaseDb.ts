@@ -234,7 +234,7 @@ async function fetchAllRows(
   eqFilters: ExtractedEqFilter[] = [],
   selectCols = '*'
 ): Promise<AnyRow[]> {
-  const PAGE_SIZE = 1000;
+  const PAGE_SIZE = 500;
   const all: AnyRow[] = [];
   let from = 0;
 

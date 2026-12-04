@@ -332,7 +332,7 @@ export const AgriculturePage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           {filteredItems.map((item) => (
-            <AgricultureCard key={item.id} item={item} FallbackIcon={ActiveIcon} />
+            <AgricultureCard key={item.slug} item={item} FallbackIcon={ActiveIcon} />
           ))}
         </div>
       )}

@@ -7,7 +7,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import type { ViteDevServer } from 'vite';
 import { db } from './src/db/index.ts';
 import {
@@ -1481,7 +1481,8 @@ app.get('/api/agriculture', async (req, res) => {
             .select()
             .from(agricultureItems)
             .where(eq(agricultureItems.section, section))
-        : await db.select().from(agricultureItems);
+            .orderBy(asc(agricultureItems.id))
+        : await db.select().from(agricultureItems).orderBy(asc(agricultureItems.id));
     res.json({ items: rows });
   } catch (error) {
     console.error('Agriculture items error:', error);
@@ -7074,7 +7075,7 @@ async function startServer() {
           const stat = fs.statSync(candidate);
           if (stat.isFile() && stat.size > 0) {
             if (mimeType) res.type(mimeType);
-            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
             return res.sendFile(candidate);
           }
         } catch {
@@ -7088,7 +7089,7 @@ async function startServer() {
       const buf = readPackedAsset(packPath, decodedRel);
       if (buf && buf.length > 0) {
         if (mimeType) res.type(mimeType);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
         return res.send(buf);
       }
     }

@@ -30,16 +30,22 @@ export const AgricultureImage: React.FC<AgricultureImageProps> = ({
   const [stage, setStage] = useState<'primary' | 'fallback' | 'icon'>(() =>
     primarySrc ? 'primary' : 'fallback'
   );
+  const [loaded, setLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setStage(primarySrc ? 'primary' : 'fallback');
+    setLoaded(false);
   }, [primarySrc, fallbackSrc]);
 
   useEffect(() => {
     const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth === 0) {
-      setStage((prev) => (prev === 'primary' ? 'fallback' : 'icon'));
+    if (img && img.complete) {
+      if (img.naturalWidth === 0) {
+        setStage((prev) => (prev === 'primary' ? 'fallback' : 'icon'));
+      } else {
+        setLoaded(true);
+      }
     }
   }, [stage, primarySrc, fallbackSrc]);
 
@@ -57,19 +63,25 @@ export const AgricultureImage: React.FC<AgricultureImageProps> = ({
   }
 
   const activeSrc = stage === 'primary' && primarySrc ? primarySrc : fallbackSrc;
+  const isFallback = stage === 'fallback';
 
   return (
     <img
+      key={activeSrc}
       ref={imgRef}
       src={activeSrc}
       alt={alt}
       loading={loading}
       decoding="async"
       referrerPolicy="no-referrer"
+      onLoad={() => setLoaded(true)}
       onError={() => {
+        setLoaded(false);
         setStage((prev) => (prev === 'primary' ? 'fallback' : 'icon'));
       }}
-      className={className}
+      className={`${className} transition-opacity duration-200 ${
+        loaded || isFallback ? 'opacity-100' : 'opacity-0'
+      }`}
     />
   );
 };

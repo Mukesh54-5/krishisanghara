@@ -1603,7 +1603,7 @@ const ANIMAL_SPECS: AnimalSpec[] = [
     highlights: ['7x warmer than sheep wool', '4 gentle shearings every year', 'Fits mountain home spaces'],
   },
   {
-    slug: 'azolla-silkworm-integrated-pond',
+    slug: 'black-soldier-fly-larvae-feed',
     title: 'Black Soldier Fly Larvae (Hermetia illucens) Feed Insect',
     category: 'Allied Livestock & Aquaculture',
     tagline: 'Zero-Waste Farm Kitchen/Mandi Bioconversion Protein',
