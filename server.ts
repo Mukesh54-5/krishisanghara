@@ -53,6 +53,8 @@ import {
   hasTargetRegionalScript,
   hasUnwantedEnglishInRegionalText,
   hasWrongIndianScript,
+  isExemptDynamicSourceText,
+  isValidDynamicTranslation,
   localizeApmcInText,
   localizePmKisanInText,
   localizePortalTermsInText,
@@ -136,11 +138,8 @@ function loadCacheEntriesIntoMemory(
   if (!entriesObj || typeof entriesObj !== 'object') return;
   for (const [k, v] of Object.entries(entriesObj)) {
     if (typeof v !== 'string' || !v.trim()) continue;
-    if (hasWrongIndianScript(v, code)) continue;
-    if (code === 'sat' && /[\u1C50-\u1C7F]/.test(v)) continue;
-    if (code !== 'en' && /\b(?:OpenStreetMap|OpenRouteService|OSRM|MIMS)\b/i.test(v)) continue;
     const normalized = code === 'en' ? v : localizePortalTermsInText(v, code);
-    if (code !== 'en' && /\b(?:APMC|A\.?P\.?M\.?C\.?)\b/i.test(normalized)) continue;
+    if (!isValidDynamicTranslation(k, normalized, code)) continue;
     translationMemoryCache[code].set(k, normalized);
   }
 }
@@ -1009,6 +1008,17 @@ app.get('/api/dashboard', requireAuth, async (req: AuthRequest, res) => {
 
     const allSchemes = await db.select().from(schemes);
     const recommendations = buildRecommendations(allSchemes, profile ?? null, lang);
+    if (lang !== 'en') {
+      const uniqueReasons = Array.from(new Set(recommendations.flatMap((r) => r.reasons))).filter(
+        (s) => hasWrongIndianScript(s, lang) || !hasTargetRegionalScript(s, lang)
+      );
+      if (uniqueReasons.length > 0) {
+        const trMap = await translateBatchServerSafe(lang, uniqueReasons);
+        for (const rec of recommendations) {
+          rec.reasons = rec.reasons.map((r) => trMap[r] || r);
+        }
+      }
+    }
 
     res.json({
       user: dbUser,
@@ -4672,7 +4682,7 @@ function markGeminiModelCooldown(modelName: string, err: unknown): void {
     msgLower.includes('etimedout') ||
     msgLower.includes('fetch failed')
   ) {
-    geminiModelCooldownUntil.set(modelName, Date.now() + 2 * 60 * 1000);
+    geminiModelCooldownUntil.set(modelName, Date.now() + 10 * 60 * 1000);
   }
 }
 
@@ -4705,9 +4715,10 @@ async function getAvailableGroqChatModels(groqApiKey: string): Promise<string[]>
     'meta-llama/llama-4-maverick-17b-128e-instruct',
     'meta-llama/llama-4-scout-17b-16e-instruct',
     'llama-3.1-8b-instant',
+    'moonshotai/kimi-k2-instruct',
+    'qwen/qwen3-32b',
     'openai/gpt-oss-120b',
     'openai/gpt-oss-20b',
-    'qwen/qwen3-32b',
   ];
   const ranked = [
     ...preferredOrder.filter((id) => availableIds.includes(id)),
@@ -4770,37 +4781,99 @@ function enqueueGroqRequest<T>(fn: () => Promise<T>, minGapMs = 220): Promise<T>
 
 function stripJsonCodeFence(raw: string): string {
   const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  const match = withoutThink.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return match ? match[1].trim() : withoutThink;
+  const fenced = withoutThink.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  return fenced ? fenced[1].trim() : withoutThink;
 }
 
-function safeParseJsonObject(raw: string): Record<string, unknown> | null {
-  const cleaned = stripJsonCodeFence(raw);
-  if (!cleaned) return null;
-  try {
-    const parsed = JSON.parse(cleaned) as unknown;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+function extractBalancedJsonSlice(text: string, openChar: '{' | '[', closeChar: '}' | ']'): string | null {
+  const start = text.indexOf(openChar);
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
     }
-  } catch {
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace >= 0 && lastBrace > firstBrace) {
-      try {
-        const sliced = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as unknown;
-        if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) {
-          return sliced as Record<string, unknown>;
-        }
-      } catch {
-        return null;
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === openChar) {
+      depth += 1;
+    } else if (ch === closeChar) {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(start, i + 1);
       }
     }
   }
   return null;
 }
 
+function tryParseJsonLenient(candidate: string): unknown {
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const withoutTrailingCommas = candidate.replace(/,\s*([}\]])/g, '$1');
+    try {
+      return JSON.parse(withoutTrailingCommas);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+function safeParseJsonObject(
+  raw: string,
+  options?: { wrapArrayKey?: string }
+): Record<string, unknown> | null {
+  const cleaned = stripJsonCodeFence(raw);
+  if (!cleaned) return null;
+
+  const wrapIfValid = (val: unknown): Record<string, unknown> | null => {
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      return val as Record<string, unknown>;
+    }
+    if (Array.isArray(val) && options?.wrapArrayKey) {
+      return { [options.wrapArrayKey]: val };
+    }
+    return null;
+  };
+
+  const direct = wrapIfValid(tryParseJsonLenient(cleaned));
+  if (direct) return direct;
+
+  if (/^"translations"\s*:/i.test(cleaned)) {
+    const wrappedObj = wrapIfValid(tryParseJsonLenient(`{${cleaned}}`));
+    if (wrappedObj) return wrappedObj;
+  }
+
+  const objSlice = extractBalancedJsonSlice(cleaned, '{', '}');
+  if (objSlice) {
+    const parsedObj = wrapIfValid(tryParseJsonLenient(objSlice));
+    if (parsedObj) return parsedObj;
+  }
+
+  if (options?.wrapArrayKey) {
+    const arrSlice = extractBalancedJsonSlice(cleaned, '[', ']');
+    if (arrSlice) {
+      const parsedArr = wrapIfValid(tryParseJsonLenient(arrSlice));
+      if (parsedArr) return parsedArr;
+    }
+  }
+
+  return null;
+}
+
 function safeParseTranslationsArray(raw: string): unknown[] {
-  const obj = safeParseJsonObject(raw);
+  const obj = safeParseJsonObject(raw, { wrapArrayKey: 'translations' });
   if (!obj) return [];
   return Array.isArray(obj.translations) ? obj.translations : [];
 }
@@ -4816,7 +4889,8 @@ function compactTextForGroqLimit(text: string, maxChars: number): string {
 
 async function callGroqJsonFallback(
   systemInstruction: string,
-  userContent: string
+  userContent: string,
+  options?: { wrapArrayKey?: string }
 ): Promise<string | null> {
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
   if (!groqApiKey) return null;
@@ -4828,7 +4902,7 @@ async function callGroqJsonFallback(
     }
 
     const candidateModels = models.filter(isGroqModelAvailable);
-    let orderedModels = candidateModels.slice(0, 5);
+    let orderedModels = candidateModels.slice(0, 8);
     if (orderedModels.length === 0) {
       // If all models are cooling down, wait briefly if one unlocks soon; otherwise try soonest-ready model
       const soonest = [...models]
@@ -4838,41 +4912,95 @@ async function callGroqJsonFallback(
       if (waitNeeded > 0 && waitNeeded <= 5500) {
         await new Promise((r) => setTimeout(r, waitNeeded + 150));
       }
-      orderedModels = soonest.slice(0, 3).map((x) => x.model);
+      orderedModels = soonest.slice(0, 4).map((x) => x.model);
     }
 
     let currentSystem = systemInstruction;
     let currentUser = userContent;
     let lastErr: Error | null = null;
 
-    for (const model of orderedModels) {
+    const sendGroqRequest = async (model: string, useJsonFormat: boolean): Promise<Response> => {
       const payload: Record<string, unknown> = {
         model,
         temperature: 0.1,
-        response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: currentSystem },
           { role: 'user', content: currentUser },
         ],
       };
+      if (useJsonFormat) {
+        payload.response_format = { type: 'json_object' };
+      }
       if (model.startsWith('qwen/qwen3')) {
         payload.reasoning_effort = 'none';
+      } else if (model.startsWith('openai/gpt-oss')) {
+        payload.reasoning_effort = 'low';
+        payload.max_completion_tokens = 4096;
       }
 
+      return fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${groqApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10000),
+      });
+    };
+
+    for (const model of orderedModels) {
+      const initialUseJsonFormat = !model.startsWith('openai/gpt-oss');
       let res: Response;
       try {
-        res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${groqApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(10000),
-        });
+        res = await sendGroqRequest(model, initialUseJsonFormat);
       } catch (fetchErr) {
         lastErr = fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
         continue;
+      }
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        if (res.status === 400 && errText.includes('json_validate_failed') && initialUseJsonFormat) {
+          try {
+            res = await sendGroqRequest(model, false);
+          } catch (retryFetchErr) {
+            lastErr = retryFetchErr instanceof Error ? retryFetchErr : new Error(String(retryFetchErr));
+            continue;
+          }
+        } else {
+          lastErr = new Error(`Groq fallback (${model}) HTTP ${res.status}: ${errText || res.statusText}`);
+
+          if (res.status === 413) {
+            const nextSysCap =
+              currentSystem.length > 9000 ? 8500 : Math.max(4000, Math.floor(currentSystem.length * 0.65));
+            const nextUserCap =
+              currentUser.length > 3500 ? 3000 : Math.max(1200, Math.floor(currentUser.length * 0.7));
+            currentSystem = compactTextForGroqLimit(currentSystem, nextSysCap);
+            currentUser = compactTextForGroqLimit(currentUser, nextUserCap);
+            continue;
+          }
+
+          if (res.status === 429) {
+            const retryMs = parseGroqRetryAfterMs(errText, res);
+            const isDailyLimit = /per day|\bTPD\b|\bRPD\b/i.test(errText);
+            groqModelCooldownUntil.set(
+              model,
+              Date.now() + (isDailyLimit ? 15 * 60 * 1000 : Math.max(retryMs + 400, 4500))
+            );
+            continue;
+          }
+
+          if (res.status === 400 && errText.includes('json_validate_failed')) {
+            groqModelCooldownUntil.set(model, Date.now() + 10 * 60 * 1000);
+            continue;
+          }
+
+          if (res.status === 400 || res.status === 404 || res.status >= 500) {
+            continue;
+          }
+          throw lastErr;
+        }
       }
 
       if (res.ok) {
@@ -4881,47 +5009,33 @@ async function callGroqJsonFallback(
         } | null;
         const content = data?.choices?.[0]?.message?.content;
         if (content?.trim()) {
-          const cleaned = stripJsonCodeFence(content);
-          if (safeParseJsonObject(cleaned)) {
-            return cleaned;
+          const parsedObj = safeParseJsonObject(content, options);
+          if (parsedObj) {
+            return JSON.stringify(parsedObj);
           }
           lastErr = new Error(`Groq fallback (${model}) returned invalid JSON.`);
+        } else {
+          lastErr = new Error(`Groq fallback (${model}) returned empty content.`);
         }
+        groqModelCooldownUntil.set(model, Date.now() + 2 * 60 * 1000);
         continue;
       }
 
-      const errText = await res.text().catch(() => '');
-      lastErr = new Error(`Groq fallback (${model}) HTTP ${res.status}: ${errText || res.statusText}`);
-
-      if (res.status === 413) {
-        const nextSysCap =
-          currentSystem.length > 9000 ? 8500 : Math.max(4000, Math.floor(currentSystem.length * 0.65));
-        const nextUserCap =
-          currentUser.length > 3500 ? 3000 : Math.max(1200, Math.floor(currentUser.length * 0.7));
-        currentSystem = compactTextForGroqLimit(currentSystem, nextSysCap);
-        currentUser = compactTextForGroqLimit(currentUser, nextUserCap);
-        continue;
-      }
-
-      if (res.status === 429) {
-        const retryMs = parseGroqRetryAfterMs(errText, res);
-        const isDailyLimit = /per day|\bTPD\b|\bRPD\b/i.test(errText);
+      const retryErrText = await res.text().catch(() => '');
+      lastErr = new Error(
+        `Groq fallback (${model}) HTTP ${res.status}: ${retryErrText || res.statusText}`
+      );
+      if (res.status === 400 && retryErrText.includes('json_validate_failed')) {
+        groqModelCooldownUntil.set(model, Date.now() + 10 * 60 * 1000);
+      } else if (res.status === 429) {
+        const retryMs = parseGroqRetryAfterMs(retryErrText, res);
+        const isDailyLimit = /per day|\bTPD\b|\bRPD\b/i.test(retryErrText);
         groqModelCooldownUntil.set(
           model,
           Date.now() + (isDailyLimit ? 15 * 60 * 1000 : Math.max(retryMs + 400, 4500))
         );
-        continue;
       }
-
-      if (res.status === 400 && errText.includes('json_validate_failed')) {
-        groqModelCooldownUntil.set(model, Date.now() + 10 * 60 * 1000);
-        continue;
-      }
-
-      if (res.status === 400 || res.status === 404 || res.status >= 500) {
-        continue;
-      }
-      throw lastErr;
+      continue;
     }
 
     throw lastErr || new Error('All Groq fallback models failed.');
@@ -4978,7 +5092,8 @@ ${
       const raw =
         (await callGroqJsonFallback(
           compactSysPrompt,
-          `Translate JSON array (${batch.length} items) into ${targetLangName}:\n${JSON.stringify(batch)}`
+          `Translate JSON array (${batch.length} items) into ${targetLangName}:\n${JSON.stringify(batch)}`,
+          { wrapArrayKey: 'translations' }
         )) || '';
       const arr = raw.trim() ? safeParseTranslationsArray(raw) : [];
       for (let i = 0; i < batch.length; i++) {
@@ -5016,9 +5131,14 @@ async function translateUncachedStrings(
       resolved[item] = item;
       continue;
     }
+    // Pure URLs, emails, numeric ranges, or exempt scientific/scheme codes do not require translation
+    if (lang !== 'en' && isExemptDynamicSourceText(item)) {
+      resolved[item] = item;
+      continue;
+    }
     const hit = cacheMap.get(item);
-    if (hit !== undefined && !hasWrongIndianScript(hit, lang)) {
-      const normalizedHit = localizePortalTermsInText(hit, lang);
+    const normalizedHit = hit !== undefined ? localizePortalTermsInText(hit, lang) : '';
+    if (hit !== undefined && isValidDynamicTranslation(item, normalizedHit, lang)) {
       if (normalizedHit !== hit) {
         cacheMap.set(item, normalizedHit);
         scheduleTranslationCacheFlush();
@@ -5090,7 +5210,7 @@ Rules:
     extraNote = ''
   ): Promise<unknown[]> => {
     const sysPrompt = buildSystemPrompt(extraNote);
-    const callModel = (modelName: string) => {
+    const callModel = (modelName: string, timeoutMs = 12000) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       return Promise.race([
         ai!.models.generateContent({
@@ -5113,7 +5233,7 @@ Rules:
           },
         }),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`Gemini translation timeout (${modelName})`)), 9000);
+          timer = setTimeout(() => reject(new Error(`Gemini translation timeout (${modelName})`)), timeoutMs);
         }),
       ]).finally(() => {
         if (timer) clearTimeout(timer);
@@ -5123,23 +5243,23 @@ Rules:
     let raw = '';
     if (ai) {
       let lastGeminiErr: unknown = null;
-      if (isGeminiModelAvailable('gemini-4-hydrogen')) {
+      if (isGeminiModelAvailable('gemini-3.1-flash-lite')) {
         try {
-          const response = await callModel('gemini-4-hydrogen');
+          const response = await callModel('gemini-3.1-flash-lite', 12000);
           raw = (response.text || '').trim();
         } catch (firstErr) {
-          markGeminiModelCooldown('gemini-4-hydrogen', firstErr);
+          markGeminiModelCooldown('gemini-3.1-flash-lite', firstErr);
           if (!isGeminiRetryableError(firstErr)) throw firstErr;
           lastGeminiErr = firstErr;
         }
       }
 
-      if (!raw && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+      if (!raw && isGeminiModelAvailable('gemini-4-hydrogen')) {
         try {
-          const fallbackRes = await callModel('gemini-3.1-flash-lite');
+          const fallbackRes = await callModel('gemini-4-hydrogen', 10000);
           raw = (fallbackRes.text || '').trim();
         } catch (secondErr) {
-          markGeminiModelCooldown('gemini-3.1-flash-lite', secondErr);
+          markGeminiModelCooldown('gemini-4-hydrogen', secondErr);
           if (!isGeminiRetryableError(secondErr)) throw secondErr;
           lastGeminiErr = secondErr;
         }
@@ -5173,33 +5293,17 @@ Rules:
   };
 
   const isAcceptableTranslation = (src: string, rawTr: string, tr: string): boolean => {
-    if (!tr || hasWrongIndianScript(tr, lang)) return false;
+    if (!tr || !isValidDynamicTranslation(src, tr, lang)) return false;
     if (lang === 'en') return true;
-
-    const trimmedSrc = src.trim();
-    const isExemptAcronym =
-      /^(PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|NPK|DAP|SSP|MOP|FYM|PH|UV|GPS|AI|LED|FAQ|ID|OTP|SMS)$/i.test(
-        trimmedSrc
-      );
-    const hasUntranslatedMapTerm =
-      /\b(?:APMC|A\.?P\.?M\.?C\.?|Agricultural\s+Produce\s+Market|KVK|RSK|OSM|OSRM|OpenStreetMap|OpenRouteService)\b/i.test(
-        tr
-      );
-    if (!isExemptAcronym && /[A-Za-z]{2,}/.test(src)) {
-      if (
-        rawTr === src ||
-        !hasTargetRegionalScript(tr, lang) ||
-        hasUnwantedEnglishInRegionalText(tr, lang) ||
-        hasUntranslatedMapTerm
-      ) {
-        return false;
-      }
+    if (rawTr.trim() === src.trim() && !isExemptDynamicSourceText(src) && /[A-Za-z]{2,}/.test(src)) {
+      return false;
     }
     return true;
   };
 
   const firstArr = await invokeTranslationBatch(uncached);
   const repairItems: string[] = [];
+  const partialRegionalCandidates = new Map<string, string>();
 
   uncached.forEach((src, idx) => {
     const rawTr = typeof firstArr[idx] === 'string' ? firstArr[idx].trim() : '';
@@ -5208,16 +5312,24 @@ Rules:
       cacheMap.set(src, tr);
       resolved[src] = tr;
     } else {
+      if (
+        tr &&
+        !hasWrongIndianScript(tr, lang) &&
+        hasTargetRegionalScript(tr, lang) &&
+        tr.trim().toLowerCase() !== src.trim().toLowerCase()
+      ) {
+        partialRegionalCandidates.set(src, tr);
+      }
       repairItems.push(src);
     }
   });
 
-  // Targeted repair pass for any items that came back untranslated or with wrong regional script
+  // Targeted repair pass for any items that came back untranslated, mixed English, or with wrong regional script
   if (repairItems.length > 0) {
     try {
       const repairArr = await invokeTranslationBatch(
         repairItems,
-        `IMPORTANT REPAIR PASS: Previous output failed script purity for ${targetLangName}. Convert every single word strictly into ${targetLangName} (writing "PM-KISAN" as "${localizedPmKisan}" and "APMC" as "${localizedApmc}") with ZERO untranslated English sentences and ZERO characters from Kannada, Bengali, Gurmukhi, or any other unrelated script.`
+        `IMPORTANT REPAIR PASS: Previous output failed language/script purity for ${targetLangName}. Translate 100% of every scheme name, description, benefit, eligibility rule, farming sector detail, and modern technology detail strictly into ${targetLangName} (writing "PM-KISAN" as "${localizedPmKisan}" and "APMC" as "${localizedApmc}") with ZERO untranslated English phrases, ZERO parenthetical English glosses like "(Spraying)" or "(Soil Health Card)", and ZERO characters from any unrelated script.`
       );
       repairItems.forEach((src, idx) => {
         const rawTr = typeof repairArr[idx] === 'string' ? repairArr[idx].trim() : '';
@@ -5225,15 +5337,26 @@ Rules:
         if (isAcceptableTranslation(src, rawTr, tr)) {
           cacheMap.set(src, tr);
           resolved[src] = tr;
-        } else if (tr && !hasWrongIndianScript(tr, lang) && (lang === 'en' || hasTargetRegionalScript(tr, lang))) {
+        } else if (
+          tr &&
+          !hasWrongIndianScript(tr, lang) &&
+          (lang === 'en' || hasTargetRegionalScript(tr, lang)) &&
+          tr.trim().toLowerCase() !== src.trim().toLowerCase()
+        ) {
           resolved[src] = tr;
         } else {
-          resolved[src] = localizePortalTermsInText(src, lang);
+          const partial = partialRegionalCandidates.get(src);
+          if (partial) {
+            resolved[src] = partial;
+          }
         }
       });
     } catch {
       for (const src of repairItems) {
-        resolved[src] = localizePortalTermsInText(src, lang);
+        const partial = partialRegionalCandidates.get(src);
+        if (partial) {
+          resolved[src] = partial;
+        }
       }
     }
   }
@@ -5286,7 +5409,7 @@ CRITICAL RULES:
           },
         }),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`Gemini translation timeout (${modelName})`)), 9000);
+          timer = setTimeout(() => reject(new Error(`Gemini translation timeout (${modelName})`)), 15000);
         }),
       ]).finally(() => {
         if (timer) clearTimeout(timer);
@@ -5295,21 +5418,21 @@ CRITICAL RULES:
 
     let raw = '';
     if (ai) {
-      if (isGeminiModelAvailable('gemini-4-hydrogen')) {
+      if (isGeminiModelAvailable('gemini-3.1-flash-lite')) {
         try {
-          const response = await callCleanupModel('gemini-4-hydrogen');
+          const response = await callCleanupModel('gemini-3.1-flash-lite');
           raw = (response.text || '').trim();
         } catch (firstErr) {
-          markGeminiModelCooldown('gemini-4-hydrogen', firstErr);
+          markGeminiModelCooldown('gemini-3.1-flash-lite', firstErr);
           if (!isGeminiRetryableError(firstErr)) throw firstErr;
         }
       }
-      if (!raw && isGeminiModelAvailable('gemini-3.1-flash-lite')) {
+      if (!raw && isGeminiModelAvailable('gemini-4-hydrogen')) {
         try {
-          const fallbackRes = await callCleanupModel('gemini-3.1-flash-lite');
+          const fallbackRes = await callCleanupModel('gemini-4-hydrogen');
           raw = (fallbackRes.text || '').trim();
         } catch (secondErr) {
-          markGeminiModelCooldown('gemini-3.1-flash-lite', secondErr);
+          markGeminiModelCooldown('gemini-4-hydrogen', secondErr);
           if (!isGeminiRetryableError(secondErr)) throw secondErr;
         }
       }

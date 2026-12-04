@@ -23,11 +23,11 @@
         "highlight": "₹6,000/yr प्रत्यक्ष आय समर्थन"
       },
       "pmfby": {
-        "shortName": "PMFBY",
+        "shortName": "पीएमएफबीवाई",
         "highlight": "प्रधान मंत्री फसल बीमा योजना"
       },
       "pm-kusum": {
-        "shortName": "PM-KUSUM",
+        "shortName": "पीएम-कुसुम",
         "highlight": "सौर सिंचाई पंप सब्सिडी"
       },
       "soil-health-card": {
@@ -35,7 +35,7 @@
         "highlight": "मिट्टी पोषक तत्व परीक्षण एवं परामर्श"
       },
       "pmksy-per-drop-more-crop": {
-        "shortName": "PMKSY",
+        "shortName": "पीएमकेएसवाई",
         "highlight": "प्रति बूंद अधिक फसल माइक्रो-सिंचाई"
       },
       "kcc": {
@@ -403,7 +403,7 @@
     "browseSchemesLink": "सरकारी स्कीम्स वुछिव",
     "profileDetailsTitle": "किसान प्रोफाइल तफसील",
     "profileDetailsDesc": "सिर्फ अहलियत जाँचने और सिफारिशात खातिर जानकारी जमअ करन छ येह.",
-    "profileSavedMsg": "किसान प्रोफाइल पोस्टग्रेएसक्यूएल (PostgreSQL) मंज़ महफूज़ करन गय. सिफारिशात अपडेट गय.",
+    "profileSavedMsg": "किसान प्रोफाइल पोस्टग्रेएसक्यूएल मंज़ महफूज़ करन गय. सिफारिशात अपडेट गय.",
     "profileSaveError": "प्रोफाइल महफूज़ करनस मंज़ नाकाम गय.",
     "fullNameLabel": "पुरु नाव *",
     "ageLabel": "उमर",
@@ -447,7 +447,7 @@
     "govLevelAria": "सरकारी स्तर",
     "stateNameAria": "राज्य नाम",
     "categoryPlaceholder": "श्रेणी",
-    "officialUrlPlaceholder": "आधिकारिक पोर्टल URL",
+    "officialUrlPlaceholder": "आधिकारिक पोर्टल वेब पता",
     "overviewPlaceholder": "सत्यापित योजना सारांश",
     "benefitsPlaceholder": "सत्यापित योजना लाभ",
     "publishSchemeBtn": "योजना रिकॉर्ड प्रकाशित करें",
@@ -677,7 +677,7 @@
   },
   "common": {
     "translationNotice": "नोट: इंटरफेस ताह्य कंटेंट तर्जुमा छु सिर्फ आसानी खत्रह. सरकारी स्कीम रिकॉर्ड्स हमेशा संबंधित सरकारी पोर्टल प्यठ ज़रूर चेक करिव.",
-    "dismiss": "हटाव (Dismiss)",
+    "dismiss": "हटाव",
     "somethingWrong": "कांह समस्या गो",
     "unexpectedError": "अनपेक्षित ऍप एरर.",
     "reloadPage": "पेज रिलोड करिव"
@@ -751,37 +751,37 @@
     "Irrigation": "आबपाशी (सिंचाई)",
     "Farm Mechanization": "खेतीबाड़ी मशीनीकरण",
     "Organic & Natural Farming": "ऑर्गेनिक और कुदरती खेती",
-    "Crop Diversification": "फसल विविधीकरण (Crop Diversification)",
-    "Horticulture & Inputs": "बागवानी और इनपुट (Horticulture & Inputs)",
-    "Crop Relief & Inputs": "फसल राहत और इनपुट (Crop Relief & Inputs)"
+    "Crop Diversification": "फसल विविधीकरण",
+    "Horticulture & Inputs": "बागवानी और इनपुट",
+    "Crop Relief & Inputs": "फसल राहत और इनपुट"
   },
   "agriCategories": {
     "All": "सर्य",
-    "Cereals & Millets": "अनाज और मोटे अनाज (Cereals & Millets)",
-    "Pulses": "दालें (Pulses)",
-    "Oilseeds": "तिलहन (Oilseeds)",
-    "Cash & Fibre": "नकद और रेशे वाली फसलें (Cash & Fibre)",
-    "Plantation & Spices": "बागान और मसाले (Plantation & Spices)",
-    "Vegetables & Fruits": "सब्जियां और फल (Vegetables & Fruits)",
-    "Major Upland & Plains Soils": "प्रमुख मैदानी और उपजाऊ मिट्टी (Major Upland & Plains Soils)",
-    "Coastal & Hill Soils": "तटीय और पहाड़ी मिट्टी (Coastal & Hill Soils)",
-    "Problem Soils & Reclamation": "समस्याग्रस्त मिट्टी और सुधार (Problem Soils & Reclamation)",
-    "Arid & Desert Soils": "शुष्क और रेगिस्तानी मिट्टी (Arid & Desert Soils)",
-    "Dairy Livestock": "डेयरी पशुधन (Dairy Livestock)",
-    "Small Ruminants": "छोटे जुगाली करने वाले पशु (Small Ruminants)",
-    "Poultry & Avian": "मुर्गीपालन और पक्षी (Poultry & Avian)",
-    "Allied Livestock & Aquaculture": "अन्य पशुधन और जलीय कृषि (Allied Livestock & Aquaculture)",
-    "Organic Manures": "जैविक खाद (Organic Manures)",
-    "Biofertilizers & Green Manure": "जैव उर्वरक और हरी खाद (Biofertilizers & Green Manure)",
-    "Natural Farming": "प्राकृतिक खेती (Natural Farming)",
-    "Organic Pest & Crop Systems": "जैविक कीट और फसल प्रणालियां (Organic Pest & Crop Systems)",
-    "Primary Macronutrients": "प्राथमिक मैक्रोन्यूट्रिएंट्स (Primary Macronutrients)",
-    "Secondary & Micronutrients": "द्वितीयक और सूक्ष्म पोषक तत्व (Secondary & Micronutrients)",
-    "INM & Safe Stewardship": "आई.एन.एम (INM) और सुरक्षित प्रबंधन (INM & Safe Stewardship)",
+    "Cereals & Millets": "अनाज और मोटे अनाज",
+    "Pulses": "दालें",
+    "Oilseeds": "तेलबिया",
+    "Cash & Fibre": "नकद व रेशमी",
+    "Plantation & Spices": "वृक्षारोपण व मसाले",
+    "Vegetables & Fruits": "सब्ज़ी व फल",
+    "Major Upland & Plains Soils": "मुख्य उन्नत व समतल मिट्टी",
+    "Coastal & Hill Soils": "तटीय व पहाड़ी मिट्टी",
+    "Problem Soils & Reclamation": "समस्या मिट्टी व पुनर्वास",
+    "Arid & Desert Soils": "शुष्क व रेगिस्तानी मिट्टी",
+    "Dairy Livestock": "डेयरी पशुपालन",
+    "Small Ruminants": "छोटे रुमिनेंट्स",
+    "Poultry & Avian": "पोल्ट्री और एवियन",
+    "Allied Livestock & Aquaculture": "सहयोगी पशुपालन और जलीय कृषि",
+    "Organic Manures": "जैविक खाद",
+    "Biofertilizers & Green Manure": "बायोफर्टिलाइज़र और हरित खाद",
+    "Natural Farming": "प्राकृतिक खेती",
+    "Organic Pest & Crop Systems": "जैविक कीट और फसल प्रणाली",
+    "Primary Macronutrients": "प्राथमिक मैक्रोन्यूट्रिएंट्स",
+    "Secondary & Micronutrients": "माध्यमिक और सूक्ष्म पोषक तत्व",
+    "INM & Safe Stewardship": "INM और सुरक्षित प्रबंधन",
     "Irrigation Technologies": "सिंचाई प्रौद्योगिकियाँ",
-    "Protected Cultivation": "संरक्षित खेती (Protected Cultivation)",
+    "Protected Cultivation": "सुरक्षित खेती",
     "Agricultural Machinery": "कृषि मशीनरी",
-    "Precision & Digital Agriculture": "सटीक और डिजिटल कृषि (Precision & Digital Agriculture)",
+    "Precision & Digital Agriculture": "सटीक और डिजिटल कृषि",
     "Foreign & Global AgTech": "विदेशी और वैश्विक एगटेक"
   }
 }

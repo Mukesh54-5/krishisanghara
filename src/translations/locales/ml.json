@@ -4,7 +4,7 @@
     "email": "support@farmerschemeportal.edu.in (ഇമെയിൽ വിലാസം)"
   },
   "header": {
-    "title": "കൃഷി സംഗ്രഹ (KRISHI SANGRAH)",
+    "title": "കൃഷി സംഗ്രഹ",
     "tagline": "കർഷക പദ്ധതി സഹായവും കാർഷിക വിവര പോർട്ടലും",
     "subtitle": "വിവര സാങ്കേതിക വിദ്യയിലൂടെ കർഷകരെ ശാക്തീകരിക്കുന്നു",
     "homeAria": "കൃഷി സംഗ്രഹ ഹോം പേജ്",
@@ -23,11 +23,11 @@
         "highlight": "വർഷം ₹6,000 നേരിട്ടുള്ള വരുമാന സഹായം"
       },
       "pmfby": {
-        "shortName": "PMFBY",
+        "shortName": "പി.എം.എഫ്.ബി.വൈ (PMFBY)",
         "highlight": "പ്രധാൻ മന്ത്രി ഫസൽ ബീമ യോജന"
       },
       "pm-kusum": {
-        "shortName": "PM-KUSUM",
+        "shortName": "പി.എം-കുസും (PM-KUSUM)",
         "highlight": "സോളാർ ജലസേചന പമ്പ് സബ്സിഡി"
       },
       "soil-health-card": {
@@ -35,8 +35,8 @@
         "highlight": "മണ്ണിലെ പോഷക പരിശോധനയും നിർദ്ദേശങ്ങളും"
       },
       "pmksy-per-drop-more-crop": {
-        "shortName": "PMKSY",
-        "highlight": "തുള്ളിനന കൂടുതൽ വിള (Micro-Irrigation)"
+        "shortName": "പി.എം.കെ.എസ്.വൈ (PMKSY)",
+        "highlight": "പ്രതി തുള്ളി കൂടുതൽ വിള മൈക്രോ-സേചനം"
       },
       "kcc": {
         "shortName": "കിസാൻ ക്രെഡിറ്റ് കാർഡ് (KCC)",
@@ -66,7 +66,7 @@
     "irrigationTech": "ജലസേചന സാങ്കേതികവിദ്യകൾ",
     "agriMachinery": "കാർഷിക യന്ത്രങ്ങൾ",
     "foreignAgTech": "വിദേശ കാർഷിക സാങ്കേതികവിദ്യകൾ",
-    "agriMap": "അഗ്രി മാപ്പ് (Agri Map)",
+    "agriMap": "കൃഷി മാപ്പ്",
     "agriMapFull": "അഗ്രി മാപ്പും അടുത്തുള്ള സേവനങ്ങളും",
     "aiAssistant": "AI അസിസ്റ്റന്റ് (കൃത്രിമ ബുദ്ധി സഹായം)",
     "contact": "ബന്ധപ്പെടുക",
@@ -178,7 +178,7 @@
     "submitBtn": "സന്ദേശം അയക്കുക",
     "sendingBtn": "അയച്ചുകൊണ്ടിരിക്കുന്നു...",
     "errorFallback": "സന്ദേശം അയക്കാൻ കഴിഞ്ഞില്ല.",
-    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
+    "successDefault": "സന്ദേശം വിജയകരമായി അയച്ചു! ഞങ്ങളെ ബന്ധപ്പെടുന്നതിനായി നന്ദി. നിങ്ങളുടെ പ്രതികരണം ഞങ്ങൾ വിലമതിക്കുന്നു."
   },
   "auth": {
     "protectedAdmin": "സുരക്ഷിത അഡ്മിനിസ്ട്രേഷൻ",
@@ -194,7 +194,7 @@
     "emailPlaceholder": "farmer@example.com",
     "sendRecoveryBtn": "വീണ്ടെടുക്കൽ അഭ്യർത്ഥന അയക്കുക",
     "backToLogin": "ലോഗിൻ പേജിലേക്ക് മടങ്ങുക",
-    "continueWithGoogle": "Google വഴി തുടരുക",
+    "continueWithGoogle": "ഗൂഗിളുമായി തുടരുക",
     "orLoginWithEmail": "അല്ലെങ്കിൽ ഇമെയിൽ വഴി ലോഗിൻ ചെയ്യുക",
     "emailLabel": "ഇമെയിൽ വിലാസം",
     "passwordLabel": "പാസ്‌വേഡ്",
@@ -209,13 +209,13 @@
     "demoAdminLabel": "പ്രോജക്ട് ഡെമോ അഡ്മിൻ:",
     "missingCredsError": "നിങ്ങളുടെ ഇമെയിൽ വിലാസവും പാസ്‌വേഡും നൽകുക.",
     "loginFailed": "ലോഗിൻ പരാജയപ്പെട്ടു.",
-    "googleFailed": "Google സൈൻ-ഇൻ പരാജയപ്പെട്ടു.",
+    "googleFailed": "ഗൂഗിള്‍ സൈന്‍‑ഇന്‍ പരാജയപ്പെട്ടു.",
     "recoveryFailed": "റിക്കവറി അഭ്യർത്ഥന അയക്കാൻ കഴിഞ്ഞില്ല.",
     "recoverySent": "ഈ ഇമെയിൽ രജിസ്റ്റർ ചെയ്തിട്ടുണ്ടെങ്കിൽ, റിക്കവറി നിർദ്ദേശങ്ങൾ രേഖപ്പെടുത്തിയിട്ടുണ്ട്. സഹായത്തിനായി ദയവായി സപ്പോർട്ടുമായി ബന്ധപ്പെടുക.",
     "createAccountBadge": "കർഷക അക്കൗണ്ട് സൃഷ്ടിക്കുക",
     "registerTitle": "കർഷക രജിസ്ട്രേഷൻ",
     "registerDesc": "നിങ്ങളുടെ കൃഷി പ്രൊഫൈൽ സേവ് ചെയ്യാനും, യോഗ്യത പരിശോധിക്കാനും, അനുയോജ്യമായ സർക്കാർ പദ്ധതി ശുപാർശകൾ കാണാനും രജിസ്റ്റർ ചെയ്യുക.",
-    "signUpWithGoogle": "Google ഉപയോഗിച്ച് സൈൻ അപ്പ് ചെയ്യുക",
+    "signUpWithGoogle": "ഗൂഗിള്‍ ഉപയോഗിച്ച് സൈന്‍‑അപ്പ് ചെയ്യുക",
     "orRegisterWithDetails": "അല്ലെങ്കിൽ വിവരങ്ങൾ നൽകി രജിസ്റ്റർ ചെയ്യുക",
     "fullNameLabel": "മുഴുവൻ പേര്",
     "fullNamePlaceholder": "ഉദാ. രമേശ് കുമാർ",
@@ -245,7 +245,7 @@
     "errorTitle": "ഓതന്റിക്കേഷൻ പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല",
     "returnToLogin": "ലോഗിനിലേക്ക് മടങ്ങുക",
     "setNewPasswordTitle": "പുതിയ പാസ്‌വേഡ് സജ്ജമാക്കുക",
-    "setNewPasswordDesc": "നിങ്ങളുടെ കൃഷി സംഗ്രഹ (KRISHI SANGRAH) അക്കൗണ്ടിനായി ഒരു പുതിയ പാസ്‌വേഡ് നൽകുക.",
+    "setNewPasswordDesc": "നിങ്ങളുടെ കൃഷി സംഗ്രഹ അക്കൗണ്ടിനായി ഒരു പുതിയ പാസ്‌വേഡ് നൽകുക.",
     "newPasswordLabel": "പുതിയ പാസ്‌വേഡ്",
     "newPasswordPlaceholder": "കുറഞ്ഞത് 6 അക്ഷരങ്ങൾ",
     "confirmPasswordLabel": "പുതിയ പാസ്‌വേഡ് സ്ഥിരീകരിക്കുക",
@@ -254,7 +254,7 @@
     "updatingPassword": "പാസ്‌വേഡ് അപ്ഡേറ്റ് ചെയ്യുന്നു...",
     "completingAuth": "ഓതന്റിക്കേഷൻ പൂർത്തിയാക്കുന്നു...",
     "syncingProfile": "നിങ്ങളുടെ കർഷക പ്രൊഫൈൽ സിൻക്രൊണൈസ് ചെയ്യുന്നു...",
-    "missingSupabaseConfig": "Supabase ബ്രൗസർ കോൺഫിഗറേഷൻ ലഭ്യമല്ല. ദയവായി VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY എന്നിവ പരിശോധിക്കുക.",
+    "missingSupabaseConfig": "ബ്രൗസര്‍ ഓതന്റിക്കേഷന്‍ ക്രമീകരണം കാണുന്നില്ല. ദയവായി പരിസ്ഥിതി ക്രമീകരണങ്ങള്‍ പരിശോധിക്കുക.",
     "sessionExpired": "ഓതന്റിക്കേഷൻ സെഷൻ സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല അല്ലെങ്കിൽ കാലാവധി കഴിഞ്ഞു. ദയവായി വീണ്ടും സൈൻ ഇൻ ചെയ്യാൻ ശ്രമിക്കുക.",
     "setNewPasswordPrompt": "നിങ്ങളുടെ അക്കൗണ്ടിനായി ഒരു പുതിയ പാസ്‌വേഡ് സജ്ജമാക്കുക.",
     "callbackErrorFallback": "ഓതന്റിക്കേഷൻ കോൾബാക്ക് പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല.",
@@ -403,7 +403,7 @@
     "browseSchemesLink": "സർക്കാർ പദ്ധതികൾ തിരയുക",
     "profileDetailsTitle": "കർഷക പ്രൊഫൈൽ വിവരങ്ങൾ",
     "profileDetailsDesc": "പദ്ധതി ശുപാർശകൾക്കും പ്രാഥമിക യോഗ്യതാ പരിശോധനയ്ക്കും ആവശ്യമായ വിവരങ്ങൾ മാത്രമാണ് ശേഖരിക്കുന്നത്.",
-    "profileSavedMsg": "കർഷക പ്രൊഫൈൽ PostgreSQL-ൽ സേവ് ചെയ്തു. ശുപാർശകൾ പുതുക്കിയിട്ടുണ്ട്.",
+    "profileSavedMsg": "കർഷക പ്രൊഫൈൽ ഡാറ്റാബേസിൽ സംരക്ഷിച്ചു. ശുപാർശകൾ പുതുക്കി.",
     "profileSaveError": "പ്രൊഫൈൽ സേവ് ചെയ്യുന്നതിൽ പരാജയപ്പെട്ടു.",
     "fullNameLabel": "പൂർണ്ണമായ പേര് *",
     "ageLabel": "പ്രായം",
@@ -447,7 +447,7 @@
     "govLevelAria": "സർക്കാർ തലം",
     "stateNameAria": "സംസ്ഥാനത്തിന്റെ പേര്",
     "categoryPlaceholder": "വിഭാഗം",
-    "officialUrlPlaceholder": "ഔദ്യോഗിക പോർട്ടൽ URL",
+    "officialUrlPlaceholder": "ഔദ്യോഗിക പോർട്ടൽ വെബ് വിലാസം",
     "overviewPlaceholder": "പരിശോധിച്ചുറപ്പിച്ച പദ്ധതി വിവരണം",
     "benefitsPlaceholder": "പരിശോധിച്ചുറപ്പിച്ച പദ്ധതി ആനുകൂല്യങ്ങൾ",
     "publishSchemeBtn": "പദ്ധതി രേഖ പ്രസിദ്ധീകരിക്കുക",
@@ -673,7 +673,7 @@
     "agriMapServices": "കാർഷിക മാപ്പും സേവനങ്ങളും",
     "aiFarmerAssistant": "AI കർഷക അസിസ്റ്റന്റ്",
     "locationAddress": "കാർഷിക വിവര പോർട്ടൽ, കർണാടക, ഇന്ത്യ",
-    "copyright": "© 2026 കൃഷി സംഗ്രഹ് (KRISHI SANGRAH). സ്വതന്ത്ര കാർഷിക വിവര പ്ലാറ്റ്ഫോം."
+    "copyright": "© 2026 കൃഷി സംഗ്രഹ്. സ്വതന്ത്ര കാർഷിക വിവര പ്ലാറ്റ്ഫോം."
   },
   "common": {
     "translationNotice": "ശ്രദ്ധിക്കുക: സൗകര്യാർത്ഥമാണ് ഇന്റർഫേസും ഉള്ളടക്ക വിവർത്തനങ്ങളും നൽകിയിരിക്കുന്നത്. ഔദ്യോഗിക സർക്കാർ പദ്ധതി രേഖകൾ എല്ലായ്പ്പോഴും അതത് സർക്കാർ പോർട്ടലുകളിൽ പരിശോധിച്ച് ഉറപ്പുവരുത്തേണ്ടതാണ്.",
@@ -727,7 +727,7 @@
   },
   "farmingTypes": {
     "Traditional / Rainfed": "പരമ്പരാഗത / മഴയെ മാത്രം ആശ്രയിക്കുന്ന കൃഷി",
-    "Irrigated": "നനവ് നൽകുന്നവ (Irrigated)",
+    "Irrigated": "സേചനം ചെയ്ത",
     "Organic": "ജൈവകൃഷി",
     "Mixed (Organic & Modern)": "മിശ്രിത കൃഷി (ജൈവവും ആധുനികവും)"
   },

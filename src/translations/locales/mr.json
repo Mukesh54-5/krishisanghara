@@ -31,7 +31,7 @@
         "highlight": "सौर सिंचन पंप अनुदान"
       },
       "soil-health-card": {
-        "shortName": "मृदा आरोग्य कार्ड (Soil Health Card)",
+        "shortName": "माती आरोग्य कार्ड",
         "highlight": "जमिनीतील पोषक घटकांची तपासणी आणि सल्ला"
       },
       "pmksy-per-drop-more-crop": {
@@ -66,7 +66,7 @@
     "irrigationTech": "सिंचन तंत्रज्ञान",
     "agriMachinery": "कृषी यंत्रसामग्री",
     "foreignAgTech": "परदेशी आणि जागतिक कृषी तंत्रज्ञान",
-    "agriMap": "कृषी नकाशा (Agri Map)",
+    "agriMap": "अॅग्री मॅप",
     "agriMapFull": "कृषी नकाशा आणि जवळील सेवा",
     "aiAssistant": "एआय (AI) सहाय्यक",
     "contact": "संपर्क",
@@ -178,7 +178,7 @@
     "submitBtn": "संदेश पाठवा",
     "sendingBtn": "पाठवत आहे...",
     "errorFallback": "संदेश पाठवता आला नाही.",
-    "successDefault": "Message Sent Successfully! Thank you for contacting us. We appreciate your feedback."
+    "successDefault": "संदेश यशस्वीरित्या पाठविला! आम्हाला संपर्क केल्याबद्दल धन्यवाद. आम्ही तुमच्या अभिप्रायाचे कौतुक करतो."
   },
   "auth": {
     "protectedAdmin": "संरक्षित प्रशासन",
@@ -194,7 +194,7 @@
     "emailPlaceholder": "farmer@example.com",
     "sendRecoveryBtn": "रिकव्हरी विनंती पाठवा",
     "backToLogin": "लॉगिनवर परत जा",
-    "continueWithGoogle": "Google सह सुरू ठेवा",
+    "continueWithGoogle": "गूगलसह पुढे जा",
     "orLoginWithEmail": "किंवा ईमेलसह लॉगिन करा",
     "emailLabel": "ईमेल पत्ता",
     "passwordLabel": "पासवर्ड",
@@ -209,13 +209,13 @@
     "demoAdminLabel": "प्रोजेक्ट डेमो ॲडमिन:",
     "missingCredsError": "कृपया तुमचा ईमेल पत्ता आणि पासवर्ड दोन्ही टाका.",
     "loginFailed": "लॉगिन अयशस्वी झाले.",
-    "googleFailed": "गुगल (Google) द्वारे साइन-इन अयशस्वी झाले.",
+    "googleFailed": "गूगल साइन‑इन अयशस्वी झाले.",
     "recoveryFailed": "रिकव्हरी विनंती पाठवता आली नाही.",
     "recoverySent": "जर हा ईमेल नोंदणीकृत असेल, तर रिकव्हरी सूचना पाठवण्यात आल्या आहेत. मदतीसाठी कृपया सपोर्टशी संपर्क साधा.",
     "createAccountBadge": "शेतकरी खाते तयार करा",
     "registerTitle": "शेतकरी नोंदणी",
     "registerDesc": "तुमची शेती प्रोफाइल सेव्ह करण्यासाठी, पात्रता तपासण्यासाठी आणि सरकारी योजनांच्या शिफारसी पाहण्यासाठी नोंदणी करा.",
-    "signUpWithGoogle": "गुगल (Google) ने साइन अप करा",
+    "signUpWithGoogle": "गूगलसह नोंदणी करा",
     "orRegisterWithDetails": "किंवा तपशीलांसह नोंदणी करा",
     "fullNameLabel": "पूर्ण नाव",
     "fullNamePlaceholder": "उदा., रमेश कुमार",
@@ -241,11 +241,11 @@
     "verificationDefault": "खाते तयार झाले आहे! कृपया तुमचा ईमेल इनबॉक्स तपासा आणि साइन इन करण्यापूर्वी व्हेरिफिकेशन लिंकवर क्लिक करा."
   },
   "authCallback": {
-    "badge": "खाते प्रमाणीकरण (Authentication)",
+    "badge": "खाते प्रमाणीकरण",
     "errorTitle": "प्रमाणीकरण पूर्ण होऊ शकले नाही",
     "returnToLogin": "लॉगिनवर परत जा",
     "setNewPasswordTitle": "नवीन पासवर्ड सेट करा",
-    "setNewPasswordDesc": "तुमच्या कृषी संग्रह (KRISHI SANGRAH) खात्यासाठी नवीन पासवर्ड टाका.",
+    "setNewPasswordDesc": "तुमच्या कृषी संग्रह खात्यासाठी नवीन पासवर्ड टाका.",
     "newPasswordLabel": "नवीन पासवर्ड",
     "newPasswordPlaceholder": "किमान ६ अक्षरे",
     "confirmPasswordLabel": "नवीन पासवर्ड कन्फर्म करा",
@@ -253,9 +253,9 @@
     "updatePasswordBtn": "पासवर्ड अपडेट करा",
     "updatingPassword": "पासवर्ड अपडेट होत आहे...",
     "completingAuth": "प्रमाणीकरण पूर्ण होत आहे...",
-    "syncingProfile": "तुमची शेतकरी प्रोफाइल सिंक (Synchronize) होत आहे...",
-    "missingSupabaseConfig": "सुपाबेस (Supabase) ब्राउझर कॉन्फिगरेशन गहाळ आहे. कृपया VITE_SUPABASE_URL आणि VITE_SUPABASE_ANON_KEY तपासा.",
-    "sessionExpired": "प्रमाणीकरण सत्र (Authentication session) पडताळले जाऊ शकले नाही किंवा कालबाह्य झाले आहे. कृपया पुन्हा साइन इन करण्याचा प्रयत्न करा.",
+    "syncingProfile": "तुमच्या शेतकरी प्रोफाइलचे समक्रमण चालू आहे…",
+    "missingSupabaseConfig": "ब्राउझर प्रमाणीकरण कॉन्फिगरेशन अनुपस्थित आहे. कृपया वातावरण सेटिंग्ज तपासा.",
+    "sessionExpired": "प्रमाणीकरण सत्र सत्यापित केले जाऊ शकले नाही किंवा कालबाह्य झाले आहे. कृपया पुन्हा साइन‑इन करण्याचा प्रयत्न करा.",
     "setNewPasswordPrompt": "तुमच्या खात्यासाठी नवीन पासवर्ड सेट करा.",
     "callbackErrorFallback": "प्रमाणीकरण कॉलबॅक पूर्ण होऊ शकला नाही.",
     "passwordLengthError": "पासवर्ड किमान ६ अक्षरांचा असावा.",
@@ -367,7 +367,7 @@
         "label": "रासायनिक शेती",
         "noun": "पोषक तत्वे आणि सुरक्षा मार्गदर्शक",
         "placeholder": "युरिया, डीएपी (DAP), एसएसपी (SSP), पोटॅश, सूक्ष्म पोषक तत्वे किंवा PHI शोधा...",
-        "desc": "मुख्य पोषक तत्वे, दुय्यम आणि सूक्ष्म पोषक तत्वे, मृदा आरोग्य पत्रिका (Soil Health Card), एकात्मिक पोषक व्यवस्थापन (INM) आणि कृषी रसायनांचा सुरक्षित वापर."
+        "desc": "मॅक्रोन्यूट्रिएंट्स, दुय्यम व सूक्ष्मपोषक, माती आरोग्य कार्ड INM, आणि सुरक्षित कृषी रासायनिक हाताळणी."
       },
       "technology": {
         "label": "आधुनिक तंत्रज्ञान",
@@ -403,7 +403,7 @@
     "browseSchemesLink": "सरकारी योजना पहा",
     "profileDetailsTitle": "शेतकरी प्रोफाइल तपशील",
     "profileDetailsDesc": "केवळ योजना शिफारसी आणि प्राथमिक पात्रतेच्या तपासणीसाठी आवश्यक असलेली माहिती गोळा केली जाते.",
-    "profileSavedMsg": "शेतकरी प्रोफाइल PostgreSQL मध्ये सेव्ह झाले आहे. शिफारसी अपडेट केल्या आहेत.",
+    "profileSavedMsg": "शेतकरी प्रोफाइल डेटाबेसमध्ये जतन केले गेले. शिफारसी अद्यतनित केल्या.",
     "profileSaveError": "प्रोफाइल सेव्ह करणे अयशस्वी झाले.",
     "fullNameLabel": "पूर्ण नाव *",
     "ageLabel": "वय",
@@ -447,7 +447,7 @@
     "govLevelAria": "सरकारी स्तर",
     "stateNameAria": "राज्याचे नाव",
     "categoryPlaceholder": "वर्ग",
-    "officialUrlPlaceholder": "अधिकृत पोर्टल URL",
+    "officialUrlPlaceholder": "अधिकृत पोर्टल वेब पत्ता",
     "overviewPlaceholder": "सत्यापित योजनेचा आढावा",
     "benefitsPlaceholder": "सत्यापित योजनेचे फायदे",
     "publishSchemeBtn": "योजना रेकॉर्ड प्रकाशित करा",
@@ -673,7 +673,7 @@
     "agriMapServices": "कृषी नकाशा आणि सेवा",
     "aiFarmerAssistant": "AI शेतकरी सहाय्यक",
     "locationAddress": "कृषी माहिती पोर्टल, कर्नाटक, भारत",
-    "copyright": "© 2026 कृषी संग्रह (KRISHI SANGRAH). स्वतंत्र कृषी माहिती व्यासपीठ."
+    "copyright": "© 2026 कृषी संग्रह. स्वतंत्र कृषी माहिती व्यासपीठ."
   },
   "common": {
     "translationNotice": "टीप: इंटरफेस आणि मजकुराचे भाषांतर सोयीसाठी दिले आहे. अधिकृत सरकारी योजनेचे रेकॉर्ड नेहमी संबंधित सरकारी पोर्टलवर पडताळून पहावेत.",
@@ -782,6 +782,6 @@
     "Protected Cultivation": "संरक्षित शेती",
     "Agricultural Machinery": "कृषी यंत्रसामग्री",
     "Precision & Digital Agriculture": "अचूक आणि डिजिटल शेती",
-    "Foreign & Global AgTech": "परदेशी आणि जागतिक कृषी तंत्रज्ञान (AgTech)"
+    "Foreign & Global AgTech": "परदेशी व जागतिक कृषी तंत्रज्ञान"
   }
 }

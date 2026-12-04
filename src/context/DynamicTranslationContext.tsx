@@ -15,7 +15,8 @@ import {
 } from '../services/api';
 import { registerBeforeLanguageChange } from '../translations/i18n';
 import {
-  hasWrongIndianScript,
+  isExemptDynamicSourceText,
+  isValidDynamicTranslation,
   localizePortalTermsInText,
   NON_ENGLISH_SCRIPT_RE,
   normalizePortalLangCode,
@@ -29,12 +30,13 @@ export function normalizePortalLang(raw?: string | null): SupportedPortalLang {
   return normalizePortalLangCode(raw);
 }
 
-const STORAGE_PREFIX = 'ks_dyn_tr_v3_';
-const MAX_RETRY_ATTEMPTS = 3;
+const STORAGE_PREFIX = 'ks_dyn_tr_v4_';
+const MAX_RETRY_ATTEMPTS = 4;
+const RETRY_COOLDOWN_MS = 15000;
 const MAX_LOCAL_CACHE_ENTRIES = 9500;
-const BATCH_CHUNK_SIZE = 60;
-const MAX_WORKERS = 5;
-const COALESCE_DELAY_MS = 12;
+const BATCH_CHUNK_SIZE = 35;
+const MAX_WORKERS = 3;
+const COALESCE_DELAY_MS = 45;
 const REMOVED_LEGACY_LANG_KEYS = ['ks_dyn_tr_v3_sd', 'ks_dyn_tr_v3_ne', 'ks_dyn_tr_v3_ur'];
 const PRELOAD_LANG_PRIORITY: SupportedPortalLang[] = [
   'hi',
@@ -91,10 +93,9 @@ function loadStoredTranslations(lang: SupportedPortalLang): Record<string, strin
     if (!parsed || typeof parsed !== 'object') return {};
     const cleaned: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v !== 'string' || !v.trim() || hasWrongIndianScript(v, lang)) continue;
-      if (lang !== 'en' && /\b(?:MIMS|OpenStreetMap)\b/i.test(v)) continue;
+      if (typeof v !== 'string' || !v.trim()) continue;
       const normalized = localizePortalTermsInText(v, lang);
-      if (lang !== 'en' && /\b(?:APMC|A\.?P\.?M\.?C\.?)\b/i.test(normalized)) continue;
+      if (!isValidDynamicTranslation(k, normalized, lang)) continue;
       cleaned[k] = normalized;
     }
     return cleaned;
@@ -134,10 +135,9 @@ export function prefetchDynamicBundleToStorage(lang: SupportedPortalLang): Promi
   return fetchDynamicTranslationBundle(lang).then((bundleMap) => {
     const cleanEntries: Record<string, string> = {};
     for (const [k, v] of Object.entries(bundleMap)) {
-      if (typeof v !== 'string' || !v.trim() || hasWrongIndianScript(v, lang)) continue;
-      if (/\b(?:MIMS|OpenStreetMap)\b/i.test(v)) continue;
+      if (typeof v !== 'string' || !v.trim()) continue;
       const normalized = localizePortalTermsInText(v, lang);
-      if (/\b(?:APMC|A\.?P\.?M\.?C\.?)\b/i.test(normalized)) continue;
+      if (!isValidDynamicTranslation(k, normalized, lang)) continue;
       cleanEntries[k] = normalized;
     }
     if (Object.keys(cleanEntries).length > 0) {
@@ -190,7 +190,7 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
 
   const pendingRef = useRef<Record<string, Set<string>>>({});
   const inFlightRef = useRef<Record<string, Set<string>>>({});
-  const failedCountRef = useRef<Record<string, Map<string, number>>>({});
+  const failedCountRef = useRef<Record<string, Map<string, { count: number; nextRetryAt: number }>>>({});
   const flushTimersRef = useRef<Record<string, number | null>>({});
   const activeWorkersRef = useRef<Record<string, number>>({});
   const storageSaveTimerRef = useRef<Record<string, number | null>>({});
@@ -225,10 +225,9 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         let addedCount = 0;
 
         for (const [k, v] of Object.entries(serverBundle)) {
-          if (typeof v !== 'string' || !v.trim() || hasWrongIndianScript(v, targetLang)) continue;
-          if (/\b(?:MIMS|OpenStreetMap)\b/i.test(v)) continue;
+          if (typeof v !== 'string' || !v.trim()) continue;
           const normalizedVal = localizePortalTermsInText(v, targetLang);
-          if (/\b(?:APMC|A\.?P\.?M\.?C\.?)\b/i.test(normalizedVal)) continue;
+          if (!isValidDynamicTranslation(k, normalizedVal, targetLang)) continue;
           if (merged[k] !== normalizedVal) {
             merged[k] = normalizedVal;
             addedCount += 1;
@@ -353,7 +352,8 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
       const batch: string[] = [];
       for (const item of pendingSet) {
         pendingSet.delete(item);
-        if (Object.prototype.hasOwnProperty.call(currentCache, item)) {
+        const existingHit = currentCache[item];
+        if (existingHit && isValidDynamicTranslation(item, existingHit, targetLang)) {
           continue;
         }
         batch.push(item);
@@ -373,8 +373,10 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         const rawResult = await translateBatchTexts(targetLang, batch);
         const validResult: Record<string, string> = {};
         for (const [k, v] of Object.entries(rawResult)) {
-          if (typeof v === 'string' && v.trim() && !hasWrongIndianScript(v, targetLang)) {
-            validResult[k] = localizePortalTermsInText(v, targetLang);
+          if (typeof v !== 'string' || !v.trim()) continue;
+          const normalized = localizePortalTermsInText(v, targetLang);
+          if (isValidDynamicTranslation(k, normalized, targetLang)) {
+            validResult[k] = normalized;
           }
         }
         const entries = Object.entries(validResult);
@@ -389,18 +391,28 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
           }));
           scheduleStorageFlush(targetLang);
         }
+        const now = Date.now();
         for (const s of batch) {
           if (!(s in validResult)) {
-            const prevAttempts = failedCountRef.current[targetLang].get(s) ?? 0;
-            failedCountRef.current[targetLang].set(s, prevAttempts + 1);
+            const prev = failedCountRef.current[targetLang].get(s);
+            const nextCount = (prev?.count ?? 0) + 1;
+            failedCountRef.current[targetLang].set(s, {
+              count: nextCount,
+              nextRetryAt: now + RETRY_COOLDOWN_MS,
+            });
           } else {
             failedCountRef.current[targetLang].delete(s);
           }
         }
       } catch {
+        const now = Date.now();
         for (const s of batch) {
-          const prevAttempts = failedCountRef.current[targetLang].get(s) ?? 0;
-          failedCountRef.current[targetLang].set(s, prevAttempts + 1);
+          const prev = failedCountRef.current[targetLang].get(s);
+          const nextCount = (prev?.count ?? 0) + 1;
+          failedCountRef.current[targetLang].set(s, {
+            count: nextCount,
+            nextRetryAt: now + RETRY_COOLDOWN_MS,
+          });
         }
       } finally {
         for (const s of batch) {
@@ -424,6 +436,7 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
       ensureLangBuckets(targetLang);
       const currentCache = cacheRef.current[targetLang] || {};
       const memBundle = getCachedDynamicBundleSync(targetLang);
+      const now = Date.now();
       let added = false;
 
       for (const raw of texts) {
@@ -431,18 +444,22 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         const clean = raw.trim();
         if (!clean || /^[\d\s.,:%/°+-]+$/.test(clean)) continue;
         if (targetLang === 'en' && !NON_ENGLISH_SCRIPT_RE.test(clean)) continue;
-        if (
-          memBundle &&
-          Object.prototype.hasOwnProperty.call(memBundle, raw) &&
-          !hasWrongIndianScript(memBundle[raw], targetLang)
-        ) {
+        if (targetLang !== 'en' && isExemptDynamicSourceText(clean)) continue;
+        const memHit = memBundle?.[raw];
+        if (memHit && isValidDynamicTranslation(raw, memHit, targetLang)) {
           continue;
         }
-        const failCount = failedCountRef.current[targetLang].get(raw) ?? 0;
+        const existingHit = currentCache[raw];
+        if (existingHit && isValidDynamicTranslation(raw, existingHit, targetLang)) {
+          continue;
+        }
+        const failMeta = failedCountRef.current[targetLang].get(raw);
+        const failBlocked =
+          failMeta !== undefined &&
+          (failMeta.count >= MAX_RETRY_ATTEMPTS || now < failMeta.nextRetryAt);
         if (
-          Object.prototype.hasOwnProperty.call(currentCache, raw) ||
           inFlightRef.current[targetLang].has(raw) ||
-          failCount >= MAX_RETRY_ATTEMPTS ||
+          failBlocked ||
           pendingRef.current[targetLang].has(raw)
         ) {
           continue;
@@ -492,10 +509,13 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         cacheByLang[lang]?.[text] ??
         cacheRef.current[lang]?.[text] ??
         getCachedDynamicBundleSync(lang)?.[text];
-      if (hit && !hasWrongIndianScript(hit, lang)) {
-        return localizePortalTermsInText(hit, lang);
+      if (hit) {
+        const normalized = localizePortalTermsInText(hit, lang);
+        if (isValidDynamicTranslation(text, normalized, lang)) {
+          return normalized;
+        }
       }
-      return text;
+      return lang === 'en' ? text : localizePortalTermsInText(text, lang);
     },
     [lang, cacheByLang]
   );
@@ -509,8 +529,9 @@ export const DynamicTranslationProvider: React.FC<{ children: React.ReactNode }>
         const clean = raw.trim();
         if (!clean || /^[\d\s.,:%/°+-]+$/.test(clean)) continue;
         if (lang === 'en' && !NON_ENGLISH_SCRIPT_RE.test(clean)) continue;
+        if (lang !== 'en' && isExemptDynamicSourceText(clean)) continue;
         const cachedHit = currentCache[raw] ?? memBundle?.[raw];
-        if (!cachedHit || hasWrongIndianScript(cachedHit, lang)) {
+        if (!cachedHit || !isValidDynamicTranslation(raw, cachedHit, lang)) {
           return true;
         }
       }

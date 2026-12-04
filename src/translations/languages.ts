@@ -565,3 +565,92 @@ export function hasUnwantedEnglishInRegionalText(
 
   return /\b[A-Za-z]{3,}\b/.test(stripped) || /\b[A-Za-z]{2,}(?:\s+[A-Za-z]{2,})+\b/.test(stripped);
 }
+
+const EXEMPT_DYNAMIC_ACRONYMS_RE =
+  /^(?:PMFBY|KCC|PM-?KUSUM|PMKSY|e-?NAM|NPK|DAP|SSP|MOP|FYM|INM|PHI|pH|UV|GPS|RTK|GIS|NDVI|IoT|AI|LED|FAQ|OTP|SMS|ID|KV|HP|kW|kWh|ha|mm|cm|kg|km|min|yr|ppm|EC|OC|C:N|B:C|KVK|CSC|PKVY|NFSM|NMSA|RKVY|SMAM|SHC|FPO|SHG|DBT|e-?KYC|KYC|IFSC|RTC|ICAR|NABARD|ATMA|NDDB|SFAC|DISCOM|MNRE|RRB|RuPay|[A-Z]{1,4}-?\d{2,6}[A-Z]?|[A-Z]\.[A-Z]\.[A-Z0-9]+)$/i;
+
+const EXTENDED_TECH_TERMS_RE =
+  /\b(?:FPOs?|SHGs?|DBT|e-?KYC|KYC|IFSC|RTC|ICAR|NABARD|ATMA|NDDB|SFAC|DISCOMs?|MNRE|RRBs?|RuPay|CIBRC|ppm|ppb|EC|OC|kW|kWh|kVA|mAh|MHz|GHz|AC|DC|RPM|USB|SIM|API|Zn|Fe|Cu|Mn|Mo|Bo|Mg|Ca|B\.G\.II)\b/g;
+
+/**
+ * Returns true when `src` is a pure numeric value, URL, email, or standalone exempt technical/scheme code
+ * that does not require regional script characters when translated.
+ */
+export function isExemptDynamicSourceText(src: string): boolean {
+  const trimmed = src.trim();
+  if (!trimmed) return true;
+  if (/^[\d\s.,:%/°+–—()₹-]+$/.test(trimmed)) return true;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  if (/^[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(trimmed)) return true;
+  if (
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gov\.in|nic\.in|org\.in|edu\.in|ac\.in|co\.in|com|org|in)$/i.test(
+      trimmed
+    )
+  ) {
+    return true;
+  }
+  if (EXEMPT_DYNAMIC_ACRONYMS_RE.test(trimmed)) return true;
+  const withoutAllowed = trimmed
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(ALLOWED_PORTAL_ENGLISH_TERMS_RE, ' ')
+    .replace(EXTENDED_TECH_TERMS_RE, ' ');
+  return /^[\d\s.,:%/°+–—()₹-]+$/.test(withoutAllowed);
+}
+
+/**
+ * Validates whether a dynamically translated string `tr` for source string `src` is genuinely
+ * translated into `targetLang` (not raw English, not mixed-script, not containing glosses like "(Spraying)").
+ */
+export function isValidDynamicTranslation(
+  src: string,
+  tr: string,
+  targetLang: SupportedPortalLang
+): boolean {
+  if (typeof tr !== 'string' || !tr.trim()) return false;
+  if (hasWrongIndianScript(tr, targetLang)) return false;
+  if (targetLang === 'en') return true;
+  if (targetLang === 'sat' && /[\u1C50-\u1C7F]/.test(tr)) return false;
+
+  const cleaned = tr
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b[\w.+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+\b/gi, ' ')
+    .replace(
+      /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gov\.in|nic\.in|org\.in|edu\.in|ac\.in|co\.in|com|org|in)\b/gi,
+      ' '
+    )
+    .replace(/\{\{[^}]+\}\}/g, ' ');
+
+  if (/\b(?:OpenStreetMap|OpenRouteService|OSRM|MIMS)\b/i.test(cleaned)) return false;
+  if (/\b(?:Agricultural\s+Produce\s+Market(?:ing)?\s+Committees?|A\.?\s*P\.?\s*M\.?\s*C\.?)\b/i.test(cleaned)) {
+    return false;
+  }
+  if (
+    /\bPM\s*[-–]?\s*(?:KISAN|किसान|કિસાન|ಕಿಸಾನ್|కిసాన్|கிசான்|കിസാൻ|কিসান|কিষাণ|ਕਿਸਾਨ|କିଷାନ|କିସାନ)\b/i.test(
+      cleaned
+    )
+  ) {
+    return false;
+  }
+
+  if (!isExemptDynamicSourceText(src) && /[A-Za-z]{2,}/.test(src)) {
+    if (tr.trim().toLowerCase() === src.trim().toLowerCase()) return false;
+    if (!hasTargetRegionalScript(tr, targetLang)) return false;
+
+    // Strip allowed official/scientific abbreviations before checking for leftover English glosses/phrases
+    const withoutAllowed = cleaned
+      .replace(ALLOWED_PORTAL_ENGLISH_TERMS_RE, ' ')
+      .replace(EXTENDED_TECH_TERMS_RE, ' ');
+
+    // Reject parenthetical English glosses such as "(Spraying)", "(AgTech)", "(Soil Health Card)"
+    if (/\([^)]*[A-Za-z]{3,}[^)]*\)/.test(withoutAllowed)) {
+      return false;
+    }
+    // Reject two or more consecutive English words (>= 3 chars each) left untranslated
+    if (/\b[A-Za-z]{3,}(?:\s+(?:&\s+|and\s+|or\s+|of\s+|for\s+)?[A-Za-z]{3,}){1,}\b/i.test(withoutAllowed)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+

@@ -612,7 +612,7 @@ export const AgriMapPage: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-8 space-y-5">
       {/* Header & Weather Strip */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#17613A]">
             {t('agriMap.title')}
           </h1>
@@ -622,9 +622,9 @@ export const AgriMapPage: React.FC = () => {
         </div>
 
         {weatherSummary?.current && (
-          <div className="bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg px-4 py-3 flex items-center gap-4 shrink-0">
+          <div className="bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg px-4 py-3 flex items-center gap-4 shrink-0 max-w-full">
             <CloudSun className="w-8 h-8 text-[#F47721] shrink-0" aria-hidden="true" />
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-semibold text-[#17613A] line-clamp-1 max-w-[220px]">
                 {localizedWeatherName}
               </div>
@@ -649,10 +649,13 @@ export const AgriMapPage: React.FC = () => {
 
       {/* Location & Category Controls */}
       <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4 items-start">
           {/* Location Lookup */}
-          <form onSubmit={handleLocationSubmit} className="lg:col-span-6 flex flex-wrap sm:flex-nowrap gap-2">
-            <div className="relative flex-1 min-w-[200px]">
+          <form
+            onSubmit={handleLocationSubmit}
+            className="min-w-0 flex flex-wrap items-center gap-2"
+          >
+            <div className="relative w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[200px]">
               <MapPin
                 className="w-4 h-4 text-[#17613A]/60 absolute start-3 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
@@ -663,35 +666,38 @@ export const AgriMapPage: React.FC = () => {
                 onChange={(e) => setLocationInput(e.target.value)}
                 placeholder={t('agriMap.areaPlaceholder')}
                 aria-label={t('agriMap.areaAria')}
-                className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
+                className="w-full min-h-[38px] ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
               />
             </div>
             <button
               type="submit"
               disabled={loadingPlaces || locating}
-              className="px-4 py-2 bg-[#17613A] hover:bg-[#207747] disabled:opacity-60 text-white text-sm font-semibold rounded whitespace-nowrap inline-flex items-center gap-1.5"
+              className="min-h-[38px] max-w-full px-4 py-2 bg-[#17613A] hover:bg-[#207747] disabled:opacity-60 text-white text-sm font-semibold rounded inline-flex items-center justify-center gap-1.5 text-center leading-snug"
             >
-              {loadingPlaces && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              {loadingPlaces && <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />}
               <span>{t('agriMap.setAreaBtn')}</span>
             </button>
             <button
               type="button"
               onClick={handleUseGps}
               disabled={locating || loadingPlaces}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#F5F8F5] hover:bg-[#E6EFE9] disabled:opacity-60 border border-[#E5E7EB] text-[#17613A] text-sm font-semibold rounded whitespace-nowrap"
+              className="min-h-[38px] max-w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#F5F8F5] hover:bg-[#E6EFE9] disabled:opacity-60 border border-[#E5E7EB] text-[#17613A] text-sm font-semibold rounded text-center leading-snug"
             >
               {locating ? (
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
               ) : (
-                <LocateFixed className="w-4 h-4" aria-hidden="true" />
+                <LocateFixed className="w-4 h-4 shrink-0" aria-hidden="true" />
               )}
               <span>{locating ? t('agriMap.locating') : t('agriMap.useGps')}</span>
             </button>
           </form>
 
           {/* Keyword Search + Radius */}
-          <form onSubmit={handleCustomQuerySubmit} className="lg:col-span-6 flex flex-wrap sm:flex-nowrap gap-2">
-            <div className="relative flex-1 min-w-[180px]">
+          <form
+            onSubmit={handleCustomQuerySubmit}
+            className="min-w-0 flex flex-wrap items-center gap-2"
+          >
+            <div className="relative w-full sm:w-auto sm:flex-1 min-w-0 sm:min-w-[180px]">
               <Search
                 className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
@@ -702,14 +708,14 @@ export const AgriMapPage: React.FC = () => {
                 onChange={(e) => setCustomQuery(e.target.value)}
                 placeholder={t('agriMap.customSearchPlaceholder')}
                 aria-label={t('agriMap.customSearchAria')}
-                className="w-full ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
+                className="w-full min-h-[38px] ps-9 pe-3 py-2 text-sm border border-[#E5E7EB] rounded focus:outline-none focus:border-[#17613A]"
               />
             </div>
             <select
               aria-label={t('agriMap.radiusAria')}
               value={radiusMeters}
               onChange={(e) => handleRadiusChange(Number(e.target.value))}
-              className="px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white text-[#303030]"
+              className="min-h-[38px] min-w-0 max-w-full flex-1 sm:flex-initial px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white text-[#303030]"
             >
               <option value={5000}>{t('agriMap.within5Km')}</option>
               <option value={10000}>{t('agriMap.within10Km')}</option>
@@ -721,7 +727,7 @@ export const AgriMapPage: React.FC = () => {
             <button
               type="submit"
               disabled={loadingPlaces}
-              className="px-4 py-2 bg-[#F47721] hover:bg-[#d96312] disabled:opacity-60 text-white text-sm font-semibold rounded whitespace-nowrap"
+              className="min-h-[38px] max-w-full px-4 py-2 bg-[#F47721] hover:bg-[#d96312] disabled:opacity-60 text-white text-sm font-semibold rounded inline-flex items-center justify-center text-center leading-snug"
             >
               {t('agriMap.findBtn')}
             </button>
@@ -729,7 +735,7 @@ export const AgriMapPage: React.FC = () => {
         </div>
 
         {/* Service Category Filters (Exact 5 categories) */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+        <div className="flex flex-wrap items-stretch gap-2.5 pt-1">
           {AGRI_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
             const active = !customQuery.trim() && selectedCategory.id === cat.id;
@@ -738,7 +744,7 @@ export const AgriMapPage: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryClick(cat)}
-                className={`flex-1 min-w-fit inline-flex items-center justify-center gap-2 px-4 py-2 rounded text-xs sm:text-sm font-semibold border whitespace-nowrap transition-colors ${
+                className={`flex-auto sm:flex-1 min-w-0 max-w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded text-xs sm:text-sm font-semibold border text-center leading-snug transition-colors ${
                   active
                     ? 'bg-[#17613A] text-white border-[#17613A]'
                     : 'bg-[#F5F8F5] text-[#17613A] border-[#E5E7EB] hover:border-[#17613A]/50'
@@ -791,7 +797,7 @@ export const AgriMapPage: React.FC = () => {
 
       {/* Map + Results Split View */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-white border border-[#E5E7EB] rounded-xl p-3">
+        <div className="lg:col-span-7 min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-3">
           <AgriServicesMap
             center={center}
             centerLabel={displayCenterLabel}
@@ -839,7 +845,7 @@ export const AgriMapPage: React.FC = () => {
         </div>
 
         {/* Places Results List */}
-        <div className="lg:col-span-5 bg-white border border-[#E5E7EB] rounded-xl p-5">
+        <div className="lg:col-span-5 min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-5">
           <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB] gap-2">
             <div>
               <h2 className="text-base font-bold text-[#17613A]">

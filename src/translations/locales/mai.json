@@ -4,7 +4,7 @@
     "email": "support@farmerschemeportal.edu.in (प्लेसहोल्डर)"
   },
   "header": {
-    "title": "KRISHI SANGRAH",
+    "title": "कृषि संग्रह",
     "tagline": "किसान योजना सहायता एवं कृषि सूचना पोर्टल",
     "subtitle": "सूचना आ प्रौद्योगिकी सँ किसानक सशक्तिकरण",
     "homeAria": "KRISHI SANGRAH मुख्य पृष्ठ",
@@ -23,11 +23,11 @@
         "highlight": "₹6,000/वर्ष प्रत्यक्ष आय समर्थन"
       },
       "pmfby": {
-        "shortName": "PMFBY",
+        "shortName": "प्रधान मंत्री फसल बीमा योजना",
         "highlight": "प्रधान मंत्री फसल बीमा योजना"
       },
       "pm-kusum": {
-        "shortName": "PM-KUSUM",
+        "shortName": "प्रधान मंत्री कुसुम योजना",
         "highlight": "सौर सिंचाई पम्प सब्सिडी"
       },
       "soil-health-card": {
@@ -35,7 +35,7 @@
         "highlight": "माटि पोषक तत्व परीक्षण एवं परामर्श"
       },
       "pmksy-per-drop-more-crop": {
-        "shortName": "PMKSY",
+        "shortName": "प्रधान मंत्री किसान समृद्धि योजना",
         "highlight": "प्रति बूंद अधिक फसल माइक्रो-इरीगेशन"
       },
       "kcc": {
@@ -150,10 +150,10 @@
     "techDesc": "ड्रिप सिंचाई, स्प्रिंकलर, पॉलीहाउस आ आधुनिक कृषि मशीनरीक बारेमे जानू।",
     "chatTitle": "एआई (AI) चैटबॉट सहायक",
     "chatDesc": "सत्यापित प्लेटफॉर्म रिकॉर्ड पर आधारित 20 भारतीय भाषामे सवाल पूछू।",
-    "explore": "अन्वेषण (Explore)"
+    "explore": "अन्वेषण"
   },
   "about": {
-    "title": "कृषि संग्रह (KRISHI SANGRAH) के बारेमे",
+    "title": "कृषि संग्रह के बारेमे",
     "body": "किसान प्रायः प्रासंगिक सरकारी कल्याणकारी योजनासभके खोजयमे संघर्ष करैत छथि कियाकि दिशा-निर्देश, दस्तावेजक सूची, आ आवेदन पोर्टल अलग-अलग वेबसाइट आ तकनीकी पीडीएफमे छितरायल रहैत अछि। ई सूचनात्मक प्लेटफॉर्म ओहि अंतराल के भरैत अछि, जतय सत्यापित योजनाक विवरण, सीधा आधिकारिक पोर्टल लिंक, प्राथमिक पात्रता उपकरण आ व्यावहारिक कृषि मार्गदर्शिका एकटा सुलभ इंटरफेसमे उपलब्ध अछि।",
     "objectivesTitle": "उद्देश्य",
     "objectives": [
@@ -194,7 +194,7 @@
     "emailPlaceholder": "farmer@example.com",
     "sendRecoveryBtn": "रिकवरी अनुरोध पठाऊ",
     "backToLogin": "लॉगिन पर वापस जाउ",
-    "continueWithGoogle": "गूगल (Google) सँ जारी राखू",
+    "continueWithGoogle": "गूगल संग जारी राखू",
     "orLoginWithEmail": "अथवा ईमेल सँ लॉगिन करू",
     "emailLabel": "ईमेल पता",
     "passwordLabel": "पासवर्ड",
@@ -245,7 +245,7 @@
     "errorTitle": "प्रमाणीकरण पूरा नहि भऽ सकल",
     "returnToLogin": "लॉगिन पर वापस जाऊ",
     "setNewPasswordTitle": "नवा पासवर्ड सेट करू",
-    "setNewPasswordDesc": "अपन 'कृषि संग्रह' (KRISHI SANGRAH) खाता लेल एकटा नवा पासवर्ड दर्ज करू।",
+    "setNewPasswordDesc": "अपन 'कृषि संग्रह' खाता लेल एकटा नवा पासवर्ड दर्ज करू।",
     "newPasswordLabel": "नवा पासवर्ड",
     "newPasswordPlaceholder": "कम सँ कम 6 अक्षर",
     "confirmPasswordLabel": "नवा पासवर्डक पुष्टि करू",
@@ -254,7 +254,7 @@
     "updatingPassword": "पासवर्ड अपडेट भऽ रहल अछि...",
     "completingAuth": "प्रमाणीकरण पूरा भऽ रहल अछि...",
     "syncingProfile": "अपन किसान प्रोफाइल सिंक्रोनाइज़ कऽ रहल छी...",
-    "missingSupabaseConfig": "सुपाबेस (Supabase) ब्राउज़र कॉन्फ़िगरेशन गायब अछि। कृपया VITE_SUPABASE_URL आ VITE_SUPABASE_ANON_KEY के सत्यापित करू।",
+    "missingSupabaseConfig": "ब्राउज़र प्रमाणीकरण विन्यास अनुपलब्ध अछि। कृपया पर्यावरण सेटिंग्स जाँचू।",
     "sessionExpired": "प्रमाणीकरण सत्र सत्यापित नहि कएल जा सकल या समाप्त भऽ गेल अछि। कृपया फेर सँ साइन इन करय कऽ प्रयास करू।",
     "setNewPasswordPrompt": "अपन खाता लेल एकटा नवा पासवर्ड सेट करू।",
     "callbackErrorFallback": "प्रमाणीकरण कॉलबैक पूरा करय में असमर्थ।",
@@ -367,7 +367,7 @@
         "label": "अजैविक खेती",
         "noun": "पोषक तत्व आ सुरक्षा मार्गदर्शिका",
         "placeholder": "यूरिया, डीएपी (DAP), एसएसपी (SSP), पोटाश, सूक्ष्म पोषक तत्व, वा PHI कऽ लेल खोजू...",
-        "desc": "मुख्य पोषक तत्व, द्वितीयक आ सूक्ष्म पोषक तत्व, मृदा स्वास्थ्य कार्ड (Soil Health Card) INM, आ कृषि रसायनक सुरक्षित उपयोग।"
+        "desc": "मैक्रोन्यूट्रिएन्ट, द्वितीयक एवं माइक्रोन्यूट्रिएन्ट, माटि स्वास्थ्य कार्ड INM, आ सुरक्षित कृषि रसायन प्रबंधन।"
       },
       "technology": {
         "label": "आधुनिक तकनीक",
@@ -447,7 +447,7 @@
     "govLevelAria": "सरकारी स्तर",
     "stateNameAria": "राज्य नाम",
     "categoryPlaceholder": "श्रेणी",
-    "officialUrlPlaceholder": "आधिकारिक पोर्टल URL",
+    "officialUrlPlaceholder": "आधिकारिक पोर्टल वेब पता",
     "overviewPlaceholder": "सत्यापित योजना अवलोकन",
     "benefitsPlaceholder": "सत्यापित योजना लाभ",
     "publishSchemeBtn": "योजना रिकॉर्ड प्रकाशित करू",
@@ -666,7 +666,7 @@
   },
   "footer": {
     "aboutText": "एक स्वतंत्र सूचना मंच जे सत्यापित सरकारी योजना मार्गदर्शन, प्रारंभिक पात्रता टूल्स, आ कृषि शिक्षा सँ किसानकें सशक्त बनाबैत अछि।",
-    "quickLinks": "त्वरित लिंक (Quick Links)",
+    "quickLinks": "त्वरित लिंक",
     "schemeLinks": "सरकारी योजना",
     "agriLinks": "कृषि जानकारी",
     "contactInfo": "संपर्क विवरण",
@@ -677,7 +677,7 @@
   },
   "common": {
     "translationNotice": "नोट: इंटरफेस आ सामग्रीक अनुवाद केवल सुविधाक लेल अछि। सरकारी योजनाक आधिकारिक रिकॉर्डक जाँच हमेशा ओकर संबंधित सरकारी पोर्टल पर करय चाही।",
-    "dismiss": "हटाऊ (Dismiss)",
+    "dismiss": "खारिज करू",
     "somethingWrong": "किछु गलत भ' गेल",
     "unexpectedError": "अप्रत्याशित एप्लिकेशन त्रुटि।",
     "reloadPage": "पेज रिलोड करू"
@@ -752,8 +752,8 @@
     "Farm Mechanization": "कृषि मशीनीकरण",
     "Organic & Natural Farming": "जैविक आ प्राकृतिक खेती",
     "Crop Diversification": "फसल विविधता",
-    "Horticulture & Inputs": "बागवानी आ आदान (Inputs)",
-    "Crop Relief & Inputs": "फसल राहत आ आदान (Inputs)"
+    "Horticulture & Inputs": "बागवानी आ इनपुट्स",
+    "Crop Relief & Inputs": "फसल राहत आ इनपुट्स"
   },
   "agriCategories": {
     "All": "सभ",

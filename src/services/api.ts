@@ -10,7 +10,12 @@ import type {
   WeatherReport,
   WebsiteSearchResults,
 } from '../types';
-import { normalizePortalLangCode, type SupportedPortalLang } from '../translations/languages';
+import {
+  isValidDynamicTranslation,
+  localizePortalTermsInText,
+  normalizePortalLangCode,
+  type SupportedPortalLang,
+} from '../translations/languages';
 
 function authHeaders(token?: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -660,9 +665,17 @@ export function mergeIntoBundleMemoryCache(
   entries: Record<string, string>
 ) {
   if (targetLanguage === 'en') return;
-  const existing = bundleMemoryMap.get(targetLanguage);
-  if (existing) {
-    Object.assign(existing, entries);
+  let existing = bundleMemoryMap.get(targetLanguage);
+  if (!existing) {
+    existing = {};
+    bundleMemoryMap.set(targetLanguage, existing);
+  }
+  for (const [k, v] of Object.entries(entries)) {
+    if (typeof v !== 'string' || !v.trim()) continue;
+    const normalized = localizePortalTermsInText(v, targetLanguage);
+    if (isValidDynamicTranslation(k, normalized, targetLanguage)) {
+      existing[k] = normalized;
+    }
   }
 }
 
@@ -671,18 +684,21 @@ export async function translateBatchTexts(
   texts: string[]
 ): Promise<Record<string, string>> {
   if (texts.length === 0) return {};
-  const res = await fetch('/api/translate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ targetLanguage, texts }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
+  const { res, data } = await fetchJsonWithRetry<{
     translations?: Record<string, string>;
-  };
-  if (!res.ok && !data.translations) {
+  }>(
+    '/api/translate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetLanguage, texts }),
+    },
+    2
+  );
+  if (!res.ok && !data?.translations) {
     throw new Error('Translation unavailable');
   }
-  const map = data.translations || {};
+  const map = data?.translations || {};
   mergeIntoBundleMemoryCache(targetLanguage, map);
   return map;
 }

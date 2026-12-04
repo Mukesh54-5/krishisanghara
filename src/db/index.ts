@@ -70,7 +70,12 @@ if (supabaseUrl && supabaseKey) {
 } else {
   const pool = createPool();
   if (pool) {
-    db = drizzle(pool, { schema });
+    try {
+      db = drizzle(pool, { schema });
+    } catch {
+      console.warn('[AI Studio] Database not connected — using in-memory store with seeded data');
+      db = createMockDb();
+    }
   } else {
     console.warn('[AI Studio] Database not configured — using in-memory store with seeded data');
     db = createMockDb();
