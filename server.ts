@@ -24,6 +24,15 @@ import {
 import { ensureSeeded } from './src/db/seed.ts';
 import { ensureFarmerProfile, syncSupabaseAuthUser } from './src/db/users.ts';
 import {
+  clearAllNotificationsForUser,
+  dismissNotificationForUser,
+  listNotificationsForUser,
+  markAllNotificationsRead,
+  markNotificationRead,
+  recordSchemeNotification,
+  registerNotificationSseClient,
+} from './src/db/notifications.ts';
+import {
   findSupabaseAuthUserByEmail,
   getSupabaseAdmin,
   getSupabasePublicConfig,
@@ -1338,6 +1347,116 @@ app.post('/api/schemes/:id/view', requireAuth, async (req: AuthRequest, res) => 
   } catch (error) {
     console.error('Track scheme view error:', error);
     res.status(500).json({ error: 'Failed to record scheme view.' });
+  }
+});
+
+// Scheme Notifications API & Live SSE Stream
+app.get('/api/notifications/stream', async (req, res) => {
+  try {
+    await ensureSeeded();
+  } catch {
+    // Allow stream connection even if seed already completed or retried
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  res.write(': connected\n\n');
+  const unregister = registerNotificationSseClient(res);
+  const heartbeat = setInterval(() => {
+    try {
+      if (!res.writableEnded) {
+        res.write(': ping\n\n');
+      }
+    } catch {
+      clearInterval(heartbeat);
+      unregister();
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    unregister();
+  });
+});
+
+app.get('/api/notifications', optionalAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    const payload = await listNotificationsForUser(db, req.dbUser?.id ?? null);
+    res.json(payload);
+  } catch (error) {
+    console.error('List notifications error:', error);
+    res.status(500).json({ error: 'Failed to load scheme notifications.' });
+  }
+});
+
+app.post('/api/notifications/read-all', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    await markAllNotificationsRead(db, req.dbUser!.id);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Mark all notifications read error:', error);
+    res.status(500).json({ error: 'Failed to mark notifications as read.' });
+  }
+});
+
+const handleMarkOneRead = async (req: AuthRequest, res: express.Response) => {
+  try {
+    await ensureSeeded();
+    let eventKey = '';
+    try {
+      eventKey = decodeURIComponent(String(req.params.eventKey || '')).trim();
+    } catch {
+      return res.status(400).json({ error: 'Invalid notification key.' });
+    }
+    if (!eventKey || eventKey.length > 200) {
+      return res.status(400).json({ error: 'Invalid notification key.' });
+    }
+    await markNotificationRead(db, req.dbUser!.id, eventKey);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Mark notification read error:', error);
+    res.status(500).json({ error: 'Failed to mark notification as read.' });
+  }
+};
+
+app.post('/api/notifications/:eventKey/read', requireAuth, handleMarkOneRead);
+app.patch('/api/notifications/:eventKey/read', requireAuth, handleMarkOneRead);
+
+app.delete('/api/notifications/:eventKey', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    let eventKey = '';
+    try {
+      eventKey = decodeURIComponent(String(req.params.eventKey || '')).trim();
+    } catch {
+      return res.status(400).json({ error: 'Invalid notification key.' });
+    }
+    if (!eventKey || eventKey.length > 200) {
+      return res.status(400).json({ error: 'Invalid notification key.' });
+    }
+    await dismissNotificationForUser(db, req.dbUser!.id, eventKey);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Dismiss notification error:', error);
+    res.status(500).json({ error: 'Failed to clear notification.' });
+  }
+});
+
+app.delete('/api/notifications', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    await ensureSeeded();
+    await clearAllNotificationsForUser(db, req.dbUser!.id);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Clear all notifications error:', error);
+    res.status(500).json({ error: 'Failed to clear notifications.' });
   }
 });
 
@@ -6908,6 +7027,20 @@ app.post('/api/admin/schemes', requireAuth, requireAdmin, async (req, res) => {
       })
       .returning();
 
+    if (created) {
+      try {
+        await recordSchemeNotification({
+          targetDb: db,
+          scheme: created,
+          eventType: 'created',
+          announcementDate: created.lastVerifiedDate,
+          broadcast: true,
+        });
+      } catch (notifErr) {
+        console.warn('Scheme create notification skipped:', notifErr);
+      }
+    }
+
     res.status(201).json({ scheme: created });
   } catch (error) {
     console.error('Admin create scheme error:', error);
@@ -6921,6 +7054,10 @@ app.put('/api/admin/schemes/:id', requireAuth, requireAdmin, async (req, res) =>
     const id = Number(req.params.id);
     if (Number.isNaN(id)) return res.status(400).json({ error: 'Invalid scheme ID.' });
     const body = req.body ?? {};
+    const updateDate = body.lastVerifiedDate
+      ? String(body.lastVerifiedDate).trim()
+      : new Date().toISOString().slice(0, 10);
+
     const [updated] = await db
       .update(schemes)
       .set({
@@ -6934,13 +7071,26 @@ app.put('/api/admin/schemes/:id', requireAuth, requireAdmin, async (req, res) =>
         ...(body.eligibilitySummary ? { eligibilitySummary: String(body.eligibilitySummary).trim() } : {}),
         ...(body.officialUrl ? { officialUrl: String(body.officialUrl).trim() } : {}),
         ...(body.logoUrl !== undefined ? { logoUrl: body.logoUrl ? String(body.logoUrl).trim() : null } : {}),
-        ...(body.lastVerifiedDate ? { lastVerifiedDate: String(body.lastVerifiedDate).trim() } : {}),
+        lastVerifiedDate: updateDate,
         ...(typeof body.isPopular === 'boolean' ? { isPopular: body.isPopular } : {}),
       })
       .where(eq(schemes.id, id))
       .returning();
 
     if (!updated) return res.status(404).json({ error: 'Scheme not found.' });
+
+    try {
+      await recordSchemeNotification({
+        targetDb: db,
+        scheme: updated,
+        eventType: 'updated',
+        announcementDate: updated.lastVerifiedDate || updateDate,
+        broadcast: true,
+      });
+    } catch (notifErr) {
+      console.warn('Scheme update notification skipped:', notifErr);
+    }
+
     res.json({ scheme: updated });
   } catch (error) {
     console.error('Admin update scheme error:', error);

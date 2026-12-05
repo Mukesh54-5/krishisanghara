@@ -143,7 +143,12 @@ function isCountProjection(val: unknown): boolean {
 function applyDefaults(tableName: string, row: AnyRow): AnyRow {
   const now = new Date();
   const base: AnyRow = { ...row };
-  if (base.createdAt === undefined && tableName !== 'farmer_profiles' && tableName !== 'recently_viewed_schemes') {
+  if (
+    base.createdAt === undefined &&
+    tableName !== 'farmer_profiles' &&
+    tableName !== 'recently_viewed_schemes' &&
+    tableName !== 'user_notification_states'
+  ) {
     base.createdAt = now;
   }
   if (tableName === 'users' && base.role === undefined) {
@@ -165,6 +170,11 @@ function applyDefaults(tableName: string, row: AnyRow): AnyRow {
   if (tableName === 'verified_agri_services' && base.isVerified === undefined) {
     base.isVerified = true;
   }
+  if (tableName === 'user_notification_states') {
+    if (base.isRead === undefined) base.isRead = false;
+    if (base.isDismissed === undefined) base.isDismissed = false;
+    if (base.updatedAt === undefined) base.updatedAt = now;
+  }
   return base;
 }
 
@@ -179,6 +189,8 @@ export function createMockDb(): ReturnType<typeof drizzle<typeof schema>> {
     contact_messages: [],
     recently_viewed_schemes: [],
     verified_agri_services: [],
+    scheme_notifications: [],
+    user_notification_states: [],
   };
 
   const seqs: Record<string, number> = {
@@ -191,6 +203,8 @@ export function createMockDb(): ReturnType<typeof drizzle<typeof schema>> {
     contact_messages: 1,
     recently_viewed_schemes: 1,
     verified_agri_services: 1,
+    scheme_notifications: 1,
+    user_notification_states: 1,
   };
 
   const mock = {

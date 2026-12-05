@@ -958,8 +958,8 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     <div
       className={`relative flex flex-col bg-white border border-[#E5E7EB] overflow-hidden ${
         embedded
-          ? 'rounded-xl h-[600px] w-full'
-          : 'rounded-xl shadow-2xl w-[94vw] sm:w-[430px] h-[560px]'
+          ? 'rounded-xl h-[min(600px,calc(100dvh-10rem))] min-h-[420px] w-full'
+          : 'rounded-xl shadow-2xl w-[min(94vw,430px)] h-[min(560px,calc(100dvh-5.5rem))]'
       }`}
     >
       {/* Header with Chatbot Icon, Clear Chat & Voice Reply Toggle */}
@@ -1529,7 +1529,11 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   if (embedded) return chatBody;
 
   return (
-    <div className="fixed bottom-4 end-4 z-50">
+    <div
+      className={`fixed bottom-4 end-4 ${
+        open ? 'z-[70]' : 'z-30'
+      } max-w-[calc(100vw-2rem)]`}
+    >
       {open ? (
         chatBody
       ) : (

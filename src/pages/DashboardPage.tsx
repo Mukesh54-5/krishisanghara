@@ -214,8 +214,8 @@ export const DashboardPage: React.FC = () => {
       )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Sidebar */}
-        <aside className="lg:col-span-3">
-          <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
+        <aside className="lg:col-span-3 min-w-0">
+          <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-5">
             <div className="pb-4 border-b border-[#E5E7EB]">
               <p className="text-xs font-semibold uppercase tracking-wider text-[#F47721]">
                 {t('dashboard.farmerAccount')}
@@ -226,11 +226,11 @@ export const DashboardPage: React.FC = () => {
               <p className="text-xs text-[#303030]/75 truncate">{user.email}</p>
             </div>
 
-            <nav className="mt-4 flex flex-row lg:flex-col gap-1.5 overflow-x-auto">
+            <nav className="mt-4 flex flex-row lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
               <button
                 type="button"
                 onClick={() => setTab('overview')}
-                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap shrink-0 ${
                   tab === 'overview'
                     ? 'bg-[#17613A] text-white'
                     : 'text-[#303030] hover:bg-[#F5F8F5]'
@@ -243,7 +243,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTab('profile')}
-                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap shrink-0 ${
                   tab === 'profile'
                     ? 'bg-[#17613A] text-white'
                     : 'text-[#303030] hover:bg-[#F5F8F5]'
@@ -256,7 +256,7 @@ export const DashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTab('recommendations')}
-                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap ${
+                className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-start whitespace-nowrap shrink-0 ${
                   tab === 'recommendations'
                     ? 'bg-[#17613A] text-white'
                     : 'text-[#303030] hover:bg-[#F5F8F5]'
@@ -268,7 +268,7 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/eligibility"
-                className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-[#303030] hover:bg-[#F5F8F5] whitespace-nowrap"
+                className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-[#303030] hover:bg-[#F5F8F5] whitespace-nowrap shrink-0"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-[#207747]" />
                 <span>{t('dashboard.eligibilityLink')}</span>
@@ -276,7 +276,7 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/agriculture/crop"
-                className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-[#303030] hover:bg-[#F5F8F5] whitespace-nowrap"
+                className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-[#303030] hover:bg-[#F5F8F5] whitespace-nowrap shrink-0"
               >
                 <Sprout className="w-4 h-4 shrink-0 text-[#207747]" />
                 <span>{t('dashboard.agriGuidesLink')}</span>
@@ -284,7 +284,7 @@ export const DashboardPage: React.FC = () => {
 
               <Link
                 to="/chatbot"
-                className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-[#303030] hover:bg-[#F5F8F5] whitespace-nowrap"
+                className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium rounded text-[#303030] hover:bg-[#F5F8F5] whitespace-nowrap shrink-0"
               >
                 <Bot className="w-4 h-4 shrink-0 text-[#F47721]" />
                 <span>{t('dashboard.aiAssistantLink')}</span>
@@ -294,16 +294,16 @@ export const DashboardPage: React.FC = () => {
         </aside>
 
         {/* Main Content */}
-        <div className="lg:col-span-9 space-y-6">
+        <div className="lg:col-span-9 min-w-0 space-y-6">
           {tab === 'overview' && (
             <>
-              <div className="bg-white border border-[#E5E7EB] rounded-xl p-6">
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h1 className="text-2xl font-extrabold text-[#17613A]">
+                  <div className="min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-extrabold text-[#17613A] break-words">
                       {t('dashboard.welcome', { name: profile?.fullName || user.fullName })}
                     </h1>
-                    <p className="mt-1 text-sm text-[#303030]/85">
+                    <p className="mt-1 text-sm text-[#303030]/85 break-words">
                       {profile?.state && profile?.mainCrop
                         ? `${tEnum(t, 'states', profile.state)}${
                             profile.district ? ` · ${tr(profile.district)}` : ''
@@ -316,7 +316,7 @@ export const DashboardPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTab('profile')}
-                    className="px-4 py-2 bg-[#F47721] hover:bg-[#d96312] text-white text-sm font-semibold rounded whitespace-nowrap"
+                    className="self-start sm:self-center max-w-full px-4 py-2 bg-[#F47721] hover:bg-[#d96312] text-white text-sm font-semibold rounded sm:whitespace-nowrap text-center"
                   >
                     {profile?.state
                       ? t('dashboard.editProfileBtn')
@@ -664,7 +664,7 @@ export const DashboardPage: React.FC = () => {
                       </div>
                       <Link
                         to={`/schemes/${rec.scheme.slug}`}
-                        className="px-4 py-2 bg-[#17613A] text-white text-xs font-semibold rounded whitespace-nowrap self-start sm:self-center"
+                        className="px-4 py-2 bg-[#17613A] text-white text-xs font-semibold rounded sm:whitespace-nowrap text-center self-start sm:self-center max-w-full"
                       >
                         {t('dashboard.viewSchemeDetails')}
                       </Link>

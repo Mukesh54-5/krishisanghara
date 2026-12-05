@@ -114,6 +114,30 @@ CREATE TABLE IF NOT EXISTS public.verified_agri_services (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS public.scheme_notifications (
+  id SERIAL PRIMARY KEY,
+  event_key TEXT NOT NULL UNIQUE,
+  scheme_id INTEGER REFERENCES public.schemes(id) ON DELETE CASCADE,
+  scheme_slug TEXT NOT NULL,
+  scheme_name TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  announcement_date TEXT NOT NULL,
+  description TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.user_notification_states (
+  id SERIAL PRIMARY KEY,
+  state_key TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  event_key TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  is_dismissed BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at TIMESTAMPTZ,
+  dismissed_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Enable Row Level Security across all tables
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.farmer_profiles ENABLE ROW LEVEL SECURITY;
@@ -124,6 +148,8 @@ ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contact_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.recently_viewed_schemes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.verified_agri_services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scheme_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_notification_states ENABLE ROW LEVEL SECURITY;
 
 -- Public read access for informational datasets
 DROP POLICY IF EXISTS schemes_public_read ON public.schemes;
@@ -227,6 +253,29 @@ CREATE POLICY recently_viewed_schemes_all_own
     EXISTS (
       SELECT 1 FROM public.users u
       WHERE u.id = recently_viewed_schemes.user_id AND u.uid = auth.uid()::text
+    )
+  );
+
+DROP POLICY IF EXISTS scheme_notifications_public_read ON public.scheme_notifications;
+CREATE POLICY scheme_notifications_public_read
+  ON public.scheme_notifications FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS user_notification_states_all_own ON public.user_notification_states;
+CREATE POLICY user_notification_states_all_own
+  ON public.user_notification_states FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = user_notification_states.user_id AND u.uid = auth.uid()::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = user_notification_states.user_id AND u.uid = auth.uid()::text
     )
   );
 

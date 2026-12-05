@@ -118,7 +118,7 @@ export const SchemeDetailPage: React.FC = () => {
       </Link>
 
       {/* Main Header Card */}
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-6 sm:p-7">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-7">
         <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5">
           <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-xl border border-[#E5E7EB] bg-white p-2 flex items-center justify-center shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden">
             {scheme.logoUrl && !logoFailed ? (
@@ -189,9 +189,9 @@ export const SchemeDetailPage: React.FC = () => {
       {/* Details Grid */}
       <div id="benefits-documents" className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 scroll-mt-20">
         {/* Objectives */}
-        <section className="bg-white border border-[#E5E7EB] rounded-xl p-6 sm:p-7">
+        <section className="min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-7">
           <h2 className="text-lg font-bold text-[#17613A] mb-3.5">{t('schemeDetail.objectives')}</h2>
-          <ul className="space-y-2.5 text-sm text-[#303030]">
+          <ul className="space-y-2.5 text-sm text-[#303030] break-words">
             {scheme.objectives.map((obj, idx) => (
               <li key={idx} className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#207747] shrink-0 mt-0.5" />
@@ -202,14 +202,14 @@ export const SchemeDetailPage: React.FC = () => {
         </section>
 
         {/* Benefits */}
-        <section className="bg-white border border-[#E5E7EB] rounded-xl p-6 sm:p-7">
+        <section className="min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-7">
           <h2 className="text-lg font-bold text-[#17613A] mb-3.5">{t('schemeDetail.keyBenefits')}</h2>
-          <p className="text-sm text-[#303030] leading-relaxed">{tr(scheme.benefits)}</p>
+          <p className="text-sm text-[#303030] leading-relaxed break-words">{tr(scheme.benefits)}</p>
           <div className="mt-4 pt-4 border-t border-[#E5E7EB]">
             <h3 className="text-sm font-bold text-[#17613A] mb-1.5">
               {t('schemeDetail.eligibilitySummary')}
             </h3>
-            <p className="text-sm text-[#303030]/90 leading-relaxed">
+            <p className="text-sm text-[#303030]/90 leading-relaxed break-words">
               {tr(scheme.eligibilitySummary)}
             </p>
             {scheme.eligibilityRules?.notes?.length > 0 && (
@@ -223,14 +223,14 @@ export const SchemeDetailPage: React.FC = () => {
         </section>
 
         {/* Required Documents */}
-        <section className="bg-white border border-[#E5E7EB] rounded-xl p-6 sm:p-7">
+        <section className="min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-7">
           <div className="flex items-center gap-2 mb-3.5">
-            <FileText className="w-5 h-5 text-[#17613A]" aria-hidden="true" />
+            <FileText className="w-5 h-5 text-[#17613A] shrink-0" aria-hidden="true" />
             <h2 className="text-lg font-bold text-[#17613A]">
               {t('schemeDetail.requiredDocuments')}
             </h2>
           </div>
-          <ul className="space-y-2.5 text-sm text-[#303030]">
+          <ul className="space-y-2.5 text-sm text-[#303030] break-words">
             {scheme.requiredDocuments.map((doc, i) => (
               <li key={i} className="flex items-start gap-2.5">
                 <span className="w-5 h-5 rounded bg-[#F5F8F5] border border-[#E5E7EB] text-xs font-bold text-[#17613A] flex items-center justify-center shrink-0 tabular-nums">
@@ -243,9 +243,9 @@ export const SchemeDetailPage: React.FC = () => {
         </section>
 
         {/* Application Procedure */}
-        <section className="bg-white border border-[#E5E7EB] rounded-xl p-6 sm:p-7">
+        <section className="min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-7">
           <div className="flex items-center gap-2 mb-3.5">
-            <ListChecks className="w-5 h-5 text-[#17613A]" aria-hidden="true" />
+            <ListChecks className="w-5 h-5 text-[#17613A] shrink-0" aria-hidden="true" />
             <h2 className="text-lg font-bold text-[#17613A]">
               {t('schemeDetail.applicationProcedure')}
             </h2>

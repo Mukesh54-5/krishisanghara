@@ -7,6 +7,7 @@ import type {
   FarmerProfile,
   RecommendationItem,
   Scheme,
+  SchemeNotificationItem,
   WeatherReport,
   WebsiteSearchResults,
 } from '../types';
@@ -31,6 +32,12 @@ const schemeListPromiseCache = new Map<string, Promise<Scheme[]>>();
 const schemeDetailCache = new Map<string, { expiresAt: number; data: Scheme }>();
 const agriSectionCache = new Map<string, { expiresAt: number; data: AgricultureItem[] }>();
 const agriSectionPromiseCache = new Map<string, Promise<AgricultureItem[]>>();
+
+export function invalidateSchemeCache(): void {
+  schemeListCache.clear();
+  schemeListPromiseCache.clear();
+  schemeDetailCache.clear();
+}
 
 export async function fetchSchemes(params?: {
   search?: string;
@@ -702,3 +709,85 @@ export async function translateBatchTexts(
   mergeIntoBundleMemoryCache(targetLanguage, map);
   return map;
 }
+
+function notificationHeaders(token?: string | null): Record<string, string> {
+  return {
+    ...authHeaders(token),
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+}
+
+export async function fetchNotifications(
+  token?: string | null
+): Promise<{ notifications: SchemeNotificationItem[]; unreadCount: number }> {
+  const res = await fetch('/api/notifications', {
+    credentials: 'same-origin',
+    headers: notificationHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to load scheme notifications');
+  }
+  const data = (await res.json()) as {
+    notifications?: SchemeNotificationItem[];
+    unreadCount?: number;
+  };
+  return {
+    notifications: Array.isArray(data.notifications) ? data.notifications : [],
+    unreadCount: typeof data.unreadCount === 'number' ? data.unreadCount : 0,
+  };
+}
+
+export async function markNotificationAsRead(
+  eventKey: string,
+  token?: string | null
+): Promise<void> {
+  const res = await fetch(`/api/notifications/${encodeURIComponent(eventKey)}/read`, {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    keepalive: true,
+    headers: notificationHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to mark notification as read');
+  }
+}
+
+export async function markAllNotificationsAsRead(token?: string | null): Promise<void> {
+  const res = await fetch('/api/notifications/read-all', {
+    method: 'POST',
+    credentials: 'same-origin',
+    keepalive: true,
+    headers: notificationHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to mark all notifications as read');
+  }
+}
+
+export async function dismissNotificationApi(
+  eventKey: string,
+  token?: string | null
+): Promise<void> {
+  const res = await fetch(`/api/notifications/${encodeURIComponent(eventKey)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    keepalive: true,
+    headers: notificationHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to dismiss notification');
+  }
+}
+
+export async function clearAllNotificationsApi(token?: string | null): Promise<void> {
+  const res = await fetch('/api/notifications', {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    keepalive: true,
+    headers: notificationHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to clear notifications');
+  }
+}
+

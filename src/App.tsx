@@ -7,6 +7,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AuthProvider } from './context/AuthContext';
 import { DynamicTranslationProvider } from './context/DynamicTranslationContext';
+import { NotificationProvider } from './context/NotificationContext';
 import i18n, { getNormalizedLang } from './translations/i18n';
 import { isRtlLanguage } from './translations/languages';
 import { MainLayout } from './layouts/MainLayout';
@@ -77,7 +78,8 @@ export default function App() {
     <AppErrorBoundary>
       <AuthProvider>
       <DynamicTranslationProvider>
-        <BrowserRouter>
+      <BrowserRouter>
+      <NotificationProvider>
         <Routes>
           <Route
             path="/"
@@ -208,6 +210,7 @@ export default function App() {
             }
           />
         </Routes>
+      </NotificationProvider>
       </BrowserRouter>
       </DynamicTranslationProvider>
       </AuthProvider>

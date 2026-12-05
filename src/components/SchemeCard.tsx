@@ -31,7 +31,7 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
   return (
     <article
       ref={cardRef}
-      className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4 min-h-[320px] hover:border-[#207747]/60 transition-colors"
+      className="min-w-0 bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 flex flex-col justify-between gap-4 min-h-[300px] hover:border-[#207747]/60 transition-colors"
     >
       <div>
         <div className="flex items-start gap-3.5 sm:gap-4">
@@ -66,17 +66,17 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
               <span className="text-[#303030]/70">{tEnum(t, 'states', scheme.stateName)}</span>
             </div>
 
-            <h3 className="mt-1.5 text-base sm:text-lg font-bold text-[#17613A] leading-snug">
+            <h3 className="mt-1.5 text-base sm:text-lg font-bold text-[#17613A] leading-snug break-words">
               {tr(scheme.name)}
             </h3>
           </div>
         </div>
 
-        <p className="mt-3 text-sm text-[#303030] leading-relaxed line-clamp-3">
+        <p className="mt-3 text-sm text-[#303030] leading-relaxed line-clamp-3 break-words">
           {tr(scheme.overview)}
         </p>
 
-        <div className="mt-3.5 pt-3.5 border-t border-[#E5E7EB] space-y-2 text-xs sm:text-sm">
+        <div className="mt-3.5 pt-3.5 border-t border-[#E5E7EB] space-y-2 text-xs sm:text-sm break-words">
           <div>
             <span className="font-semibold text-[#17613A]">{t('schemes.benefitsLabel')} </span>
             <span className="text-[#303030]">{tr(scheme.benefits)}</span>
@@ -91,20 +91,20 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
       <div className="pt-3.5 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
         <Link
           to={`/schemes/${scheme.slug}`}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#17613A] hover:bg-[#207747] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#17613A] hover:bg-[#207747] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors sm:whitespace-nowrap text-center"
         >
           <span>{t('home.viewDetails')}</span>
-          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         </Link>
 
         <a
           href={scheme.officialUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#F47721] hover:underline whitespace-nowrap"
+          className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#F47721] hover:underline sm:whitespace-nowrap"
         >
           <span>{t('home.officialWebsite')}</span>
-          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         </a>
       </div>
     </article>

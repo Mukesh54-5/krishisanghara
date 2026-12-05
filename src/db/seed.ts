@@ -2,6 +2,10 @@ import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { agricultureItems, farmerProfiles, schemes, users } from './schema.ts';
+import {
+  recordSchemeNotification,
+  seedBaselineSchemeNotifications,
+} from './notifications.ts';
 import { INITIAL_AGRICULTURE_ITEMS, INITIAL_SCHEMES, type SeedAgricultureItem } from './seedData.ts';
 
 let seedPromise: Promise<void> | null = null;
@@ -53,8 +57,12 @@ async function runSeed() {
     );
   });
 
+  const hadInitialSchemes = existingSchemes.length > 0;
+  let insertedSchemeRows: Array<typeof schemes.$inferSelect> = [];
+  let updatedSchemeRows: Array<typeof schemes.$inferSelect> = [];
+
   if (missingSchemes.length > 0) {
-    await db
+    insertedSchemeRows = await db
       .insert(schemes)
       .values(
         missingSchemes.map((item) => ({
@@ -78,11 +86,12 @@ async function runSeed() {
           isPopular: item.isPopular,
         }))
       )
-      .onConflictDoNothing({ target: schemes.slug });
+      .onConflictDoNothing({ target: schemes.slug })
+      .returning();
   }
 
   if (changedSchemes.length > 0) {
-    await Promise.all(
+    const updateResults = await Promise.all(
       changedSchemes.map((item) =>
         db
           .update(schemes)
@@ -106,8 +115,38 @@ async function runSeed() {
             isPopular: item.isPopular,
           })
           .where(eq(schemes.slug, item.slug))
+          .returning()
       )
     );
+    updatedSchemeRows = updateResults.flat();
+  }
+
+  try {
+    if (!hadInitialSchemes) {
+      await seedBaselineSchemeNotifications(db);
+    } else {
+      await seedBaselineSchemeNotifications(db);
+      for (const inserted of insertedSchemeRows) {
+        await recordSchemeNotification({
+          targetDb: db,
+          scheme: inserted,
+          eventType: 'created',
+          announcementDate: inserted.lastVerifiedDate,
+          broadcast: false,
+        });
+      }
+      for (const updated of updatedSchemeRows) {
+        await recordSchemeNotification({
+          targetDb: db,
+          scheme: updated,
+          eventType: 'updated',
+          announcementDate: updated.lastVerifiedDate,
+          broadcast: false,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Scheme notification seed sync skipped:', err);
   }
 
   await syncAgricultureItems(db);

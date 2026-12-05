@@ -10,11 +10,11 @@ export const MainLayout: React.FC<{ children: React.ReactNode; hideFloatingChat?
   hideFloatingChat = false,
 }) => {
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F8F5] text-[#303030]">
+    <div className="min-h-screen flex flex-col bg-[#F5F8F5] text-[#303030] overflow-x-clip">
       <TopContactBar />
       <MainHeader />
       <Navbar />
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 min-w-0">{children}</main>
       <Footer />
       {!hideFloatingChat && <ChatbotWidget />}
     </div>

@@ -88,12 +88,12 @@ const AgricultureCard: React.FC<{
   return (
     <article
       ref={cardRef}
-      className="h-full bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4 hover:border-[#207747]/60 transition-colors"
+      className="min-w-0 h-full bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 flex flex-col justify-between gap-4 hover:border-[#207747]/60 transition-colors"
     >
-      <div className="flex-1 flex flex-col gap-4">
+      <div className="flex-1 flex flex-col gap-4 min-w-0">
         {/* Top Row: Padded Square Photo beside Title & Summary */}
         <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5">
-          <div className="w-full sm:w-40 md:w-44 aspect-square shrink-0 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg overflow-hidden">
+          <div className="w-full max-w-[260px] mx-auto sm:mx-0 sm:w-40 md:w-44 aspect-square shrink-0 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg overflow-hidden">
             <AgricultureImage
               src={item.imageUrl}
               section={item.section}
@@ -248,13 +248,13 @@ export const AgriculturePage: React.FC = () => {
             <Link
               key={s.key}
               to={`/agriculture/${s.key}`}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg border transition-colors sm:whitespace-nowrap text-center max-w-full ${
                 isCurrent
                   ? 'bg-[#17613A] text-white border-[#17613A]'
                   : 'bg-white text-[#303030] border-[#E5E7EB] hover:border-[#17613A]'
               }`}
             >
-              <Icon className="w-4 h-4" aria-hidden="true" />
+              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{t(`agriculture.sections.${s.key}.label`)}</span>
             </Link>
           );
@@ -262,9 +262,9 @@ export const AgriculturePage: React.FC = () => {
       </div>
 
       {/* Category Filters & Search (available on all 6 sections) */}
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 flex flex-col gap-4">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 min-w-0 max-w-md">
             <Search
               className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
@@ -286,13 +286,13 @@ export const AgriculturePage: React.FC = () => {
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2 sm:gap-2.5">
           {categories.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors sm:whitespace-nowrap text-center max-w-full ${
                 selectedCategory === cat
                   ? 'bg-[#F47721] text-white border-[#F47721]'
                   : 'bg-[#F5F8F5] text-[#303030] border-[#E5E7EB] hover:border-[#17613A]'

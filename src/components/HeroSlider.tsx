@@ -89,7 +89,7 @@ export const HeroSlider: React.FC = () => {
 
   return (
     <section
-      className="relative w-full h-[440px] sm:h-[490px] lg:h-[560px] overflow-hidden bg-[#17613A]"
+      className="relative w-full min-h-[440px] sm:min-h-[490px] lg:h-[560px] py-12 sm:py-14 flex items-center justify-center overflow-hidden bg-[#17613A]"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       aria-label={t('hero.regionLabel')}
@@ -116,14 +116,14 @@ export const HeroSlider: React.FC = () => {
       ))}
 
       {/* Centered Content */}
-      <div className="relative z-10 h-full max-w-5xl mx-auto px-12 sm:px-16 flex flex-col items-center justify-center text-center text-white">
+      <div className="relative z-10 w-full max-w-5xl mx-auto px-12 sm:px-16 flex flex-col items-center justify-center text-center text-white">
         <span className="inline-block bg-[#F47721] text-white text-[11px] sm:text-xs font-bold tracking-wider uppercase px-4 py-1.5 rounded-full shadow-sm mb-4">
           {t('hero.welcomeBadge')}
         </span>
 
         <h2
           className="font-extrabold tracking-tight leading-tight text-white max-w-3xl text-balance"
-          style={{ fontSize: 'clamp(1.7rem, 3.6vw, 3.15rem)' }}
+          style={{ fontSize: 'clamp(1.55rem, 3.6vw, 3.15rem)' }}
         >
           {t(current.titleKey)}
         </h2>
@@ -132,17 +132,17 @@ export const HeroSlider: React.FC = () => {
           {t(current.descKey)}
         </p>
 
-        <div className="mt-6 sm:mt-7 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+        <div className="mt-6 sm:mt-7 flex flex-wrap items-center justify-center gap-3 sm:gap-4 w-full">
           <Link
             to={current.primaryTo}
-            className="px-5 py-2.5 sm:px-6 sm:py-3 bg-[#F47721] hover:bg-[#d96312] text-white text-sm sm:text-base font-semibold rounded transition-colors whitespace-nowrap"
+            className="px-5 py-2.5 sm:px-6 sm:py-3 bg-[#F47721] hover:bg-[#d96312] text-white text-sm sm:text-base font-semibold rounded transition-colors sm:whitespace-nowrap text-center max-w-full"
           >
             {t(current.primaryLabelKey)}
           </Link>
           {current.secondaryLabelKey && current.secondaryTo && (
             <Link
               to={current.secondaryTo}
-              className="px-5 py-2.5 sm:px-6 sm:py-3 border-2 border-white/85 hover:bg-white hover:text-[#17613A] text-white text-sm sm:text-base font-semibold rounded transition-colors whitespace-nowrap"
+              className="px-5 py-2.5 sm:px-6 sm:py-3 border-2 border-white/85 hover:bg-white hover:text-[#17613A] text-white text-sm sm:text-base font-semibold rounded transition-colors sm:whitespace-nowrap text-center max-w-full"
             >
               {t(current.secondaryLabelKey)}
             </Link>

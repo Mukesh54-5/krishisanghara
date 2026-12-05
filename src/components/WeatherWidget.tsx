@@ -400,7 +400,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
           {/* Hourly & 5-Day Forecast */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Next Hours */}
-            <div className="lg:col-span-6 border border-[#E5E7EB] rounded-lg p-5">
+            <div className="lg:col-span-6 min-w-0 border border-[#E5E7EB] rounded-lg p-4 sm:p-5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#17613A] mb-3.5 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-[#F47721]" aria-hidden="true" />
                 <span>{t('weather.nextHoursHeading')}</span>
@@ -435,7 +435,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
             </div>
 
             {/* 5-Day Outlook */}
-            <div className="lg:col-span-6 border border-[#E5E7EB] rounded-lg p-5">
+            <div className="lg:col-span-6 min-w-0 border border-[#E5E7EB] rounded-lg p-4 sm:p-5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#17613A] mb-3 flex items-center gap-1.5">
                 <Thermometer className="w-3.5 h-3.5 text-[#F47721]" aria-hidden="true" />
                 <span>{t('weather.fiveDayHeading')}</span>
@@ -444,9 +444,9 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                 {report.daily.map((d) => (
                   <div
                     key={d.dateLabel}
-                    className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                    className="py-2 first:pt-0 last:pb-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2.5 gap-y-1 text-xs sm:text-sm"
                   >
-                    <div className="w-24 shrink-0">
+                    <div className="min-w-[82px] sm:w-24 shrink-0">
                       <span className="font-bold text-[#17613A]">{tr(d.dayName)}</span>{' '}
                       <span className="text-xs text-[#303030]/70">{tr(d.dateLabel)}</span>
                     </div>
@@ -461,7 +461,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
                     <div className="text-xs text-[#207747] font-medium tabular-nums shrink-0">
                       {t('weather.rainPctLabel', { pct: d.rainProbability })}
                     </div>
-                    <div className="text-xs sm:text-sm font-bold text-[#17613A] tabular-nums shrink-0 w-16 text-end">
+                    <div className="text-xs sm:text-sm font-bold text-[#17613A] tabular-nums shrink-0 sm:w-16 text-end">
                       {d.maxTempC !== null ? `${Math.round(d.maxTempC)}°` : '--'} /{' '}
                       <span className="font-normal text-[#303030]/75">
                         {d.minTempC !== null ? `${Math.round(d.minTempC)}°` : '--'}

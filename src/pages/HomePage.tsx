@@ -67,7 +67,7 @@ export const HomePage: React.FC = () => {
       <section className="bg-white py-8 sm:py-10 border-b border-[#E5E7EB]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            <div className="lg:col-span-7 flex flex-col justify-center">
+            <div className="lg:col-span-7 min-w-0 flex flex-col justify-center">
               <h2 className="text-2xl sm:text-3xl font-extrabold text-[#17613A] leading-tight text-balance">
                 {t('home.welcomeHeading')}
               </h2>
@@ -80,20 +80,20 @@ export const HomePage: React.FC = () => {
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link
                   to="/schemes"
-                  className="px-5 py-2.5 bg-[#17613A] hover:bg-[#207747] text-white text-sm font-semibold rounded transition-colors whitespace-nowrap"
+                  className="px-5 py-2.5 bg-[#17613A] hover:bg-[#207747] text-white text-sm font-semibold rounded transition-colors sm:whitespace-nowrap text-center max-w-full"
                 >
                   {t('hero.exploreSchemes')}
                 </Link>
                 <Link
                   to="/eligibility"
-                  className="px-5 py-2.5 border border-[#17613A] text-[#17613A] hover:bg-[#F5F8F5] text-sm font-semibold rounded transition-colors whitespace-nowrap"
+                  className="px-5 py-2.5 border border-[#17613A] text-[#17613A] hover:bg-[#F5F8F5] text-sm font-semibold rounded transition-colors sm:whitespace-nowrap text-center max-w-full"
                 >
                   {t('nav.eligibilityChecker')}
                 </Link>
               </div>
             </div>
 
-            <div className="lg:col-span-5">
+            <div className="lg:col-span-5 min-w-0">
               <div className="h-full min-h-[280px] rounded-xl p-2 border border-[#E5E7EB] bg-[#F5F8F5]">
                 <img
                   src="/src/assets/images/welcome_farmer_portal_1794853262979.jpg"
@@ -189,7 +189,7 @@ export const HomePage: React.FC = () => {
           </div>
           <Link
             to="/chatbot"
-            className="shrink-0 inline-flex items-center gap-2.5 px-6 py-3 bg-[#F47721] hover:bg-[#d96312] text-white font-semibold rounded-xl transition-colors whitespace-nowrap"
+            className="shrink-0 max-w-full inline-flex items-center justify-center gap-2.5 px-5 sm:px-6 py-3 bg-[#F47721] hover:bg-[#d96312] text-white font-semibold rounded-xl transition-colors sm:whitespace-nowrap text-center"
           >
             <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
               <ChatbotIcon className="w-5 h-5 text-[#17613A]" />

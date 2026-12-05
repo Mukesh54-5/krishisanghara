@@ -142,6 +142,32 @@ export const verifiedAgriServices = pgTable('verified_agri_services', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const schemeNotifications = pgTable('scheme_notifications', {
+  id: serial('id').primaryKey(),
+  eventKey: text('event_key').notNull().unique(),
+  schemeId: integer('scheme_id').references(() => schemes.id, { onDelete: 'cascade' }),
+  schemeSlug: text('scheme_slug').notNull(),
+  schemeName: text('scheme_name').notNull(),
+  eventType: text('event_type').notNull(), // 'created' | 'updated'
+  announcementDate: text('announcement_date').notNull(),
+  description: text('description').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const userNotificationStates = pgTable('user_notification_states', {
+  id: serial('id').primaryKey(),
+  stateKey: text('state_key').notNull().unique(), // `${userId}:${eventKey}`
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  eventKey: text('event_key').notNull(),
+  isRead: boolean('is_read').default(false).notNull(),
+  isDismissed: boolean('is_dismissed').default(false).notNull(),
+  readAt: timestamp('read_at'),
+  dismissedAt: timestamp('dismissed_at'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(farmerProfiles, {
     fields: [users.id],
@@ -149,6 +175,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   }),
   conversations: many(chatConversations),
   recentlyViewed: many(recentlyViewedSchemes),
+  notificationStates: many(userNotificationStates),
 }));
 
 export const farmerProfilesRelations = relations(farmerProfiles, ({ one }) => ({
@@ -181,5 +208,19 @@ export const recentlyViewedSchemesRelations = relations(recentlyViewedSchemes, (
   scheme: one(schemes, {
     fields: [recentlyViewedSchemes.schemeId],
     references: [schemes.id],
+  }),
+}));
+
+export const schemeNotificationsRelations = relations(schemeNotifications, ({ one }) => ({
+  scheme: one(schemes, {
+    fields: [schemeNotifications.schemeId],
+    references: [schemes.id],
+  }),
+}));
+
+export const userNotificationStatesRelations = relations(userNotificationStates, ({ one }) => ({
+  user: one(users, {
+    fields: [userNotificationStates.userId],
+    references: [users.id],
   }),
 }));

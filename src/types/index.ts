@@ -222,3 +222,17 @@ export interface RouteInfo {
   steps?: Array<{ instruction: string; distanceMeters: number }>;
 }
 
+export interface SchemeNotificationItem {
+  id: number;
+  eventKey: string;
+  schemeId: number | null;
+  schemeSlug: string;
+  schemeName: string;
+  eventType: 'created' | 'updated';
+  announcementDate: string;
+  description: string;
+  createdAt: string;
+  isRead: boolean;
+}
+
+

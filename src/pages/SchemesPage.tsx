@@ -167,14 +167,14 @@ export const SchemesPage: React.FC = () => {
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 mb-8">
+      <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 mb-8">
         <div className="flex items-center gap-2 text-sm font-bold text-[#17613A] mb-4">
           <Filter className="w-4 h-4" aria-hidden="true" />
           <span>{t('schemes.filterHeading')}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3.5">
-          <div className="relative lg:col-span-2">
+          <div className="relative min-w-0 lg:col-span-2">
             <Search
               className="w-4 h-4 text-[#303030]/50 absolute start-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
@@ -193,7 +193,7 @@ export const SchemesPage: React.FC = () => {
             aria-label={t('schemes.govLevelAria')}
             value={level}
             onChange={(e) => setLevel(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
+            className="w-full min-w-0 px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
           >
             <option value="All">{t('schemes.allGovernments')}</option>
             <option value="Central">{t('schemes.centralGovOption')}</option>
@@ -204,7 +204,7 @@ export const SchemesPage: React.FC = () => {
             aria-label={t('schemes.categoryAria')}
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
+            className="w-full min-w-0 px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
           >
             <option value="All">{t('schemes.allCategories')}</option>
             {SCHEME_CATEGORIES.map((cat) => (
@@ -218,7 +218,7 @@ export const SchemesPage: React.FC = () => {
             aria-label={t('schemes.stateAria')}
             value={stateFilter}
             onChange={(e) => handleStateChange(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
+            className="w-full min-w-0 px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
           >
             <option value="All">{t('schemes.allStates')}</option>
             <option value="All India">{t('schemes.allIndiaCentral')}</option>
@@ -233,7 +233,7 @@ export const SchemesPage: React.FC = () => {
             aria-label={t('schemes.farmerCategoryAria')}
             value={farmerCategory}
             onChange={(e) => setFarmerCategory(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
+            className="w-full min-w-0 px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
           >
             <option value="All">{t('schemes.allFarmerCategories')}</option>
             {FARMER_CATEGORIES.map((fc) => (

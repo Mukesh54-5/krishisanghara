@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Trash2, Plus, ShieldCheck } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 import { TranslatedText } from '../context/DynamicTranslationContext';
+import { invalidateSchemeCache } from '../services/api';
 import { tEnum } from '../translations/i18n';
 import { INDIAN_STATES, type AgricultureItem, type Scheme } from '../types';
 
@@ -32,6 +34,7 @@ interface AdminInquiryRow {
 export const AdminDashboardPage: React.FC = () => {
   const { t } = useTranslation();
   const { user, token, loading: authLoading } = useAuth();
+  const { refreshNotifications } = useNotifications();
   const [tab, setTab] = useState<'schemes' | 'farmers' | 'agriculture' | 'inquiries'>('schemes');
   const [farmers, setFarmers] = useState<AdminFarmerRow[]>([]);
   const [schemes, setSchemes] = useState<Scheme[]>([]);
@@ -40,7 +43,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Add Scheme Form
+  // Add / Edit Scheme Form
+  const [editingSchemeId, setEditingSchemeId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [shortName, setShortName] = useState('');
   const [governmentLevel, setGovernmentLevel] = useState<'Central' | 'State'>('Central');
@@ -108,11 +112,40 @@ export const AdminDashboardPage: React.FC = () => {
     );
   }
 
-  const handleAddScheme = async (e: React.FormEvent) => {
+  const resetSchemeForm = () => {
+    setEditingSchemeId(null);
+    setName('');
+    setShortName('');
+    setGovernmentLevel('Central');
+    setStateName('All India');
+    setCategory('Income Support');
+    setOverview('');
+    setBenefits('');
+    setOfficialUrl('https://www.myscheme.gov.in/');
+  };
+
+  const handleStartEditScheme = (s: Scheme) => {
+    setEditingSchemeId(s.id);
+    setName(s.name);
+    setShortName(s.shortName);
+    setGovernmentLevel(s.governmentLevel === 'State' ? 'State' : 'Central');
+    setStateName(s.stateName || 'All India');
+    setCategory(s.category || 'Income Support');
+    setOverview(s.overview);
+    setBenefits(s.benefits);
+    setOfficialUrl(s.officialUrl);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveScheme = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     try {
-      const res = await fetch('/api/admin/schemes', {
-        method: 'POST',
+      const isEditing = editingSchemeId !== null;
+      const url = isEditing ? `/api/admin/schemes/${editingSchemeId}` : '/api/admin/schemes';
+      const method = isEditing ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -132,11 +165,9 @@ export const AdminDashboardPage: React.FC = () => {
         const d = await res.json();
         throw new Error(d.error || t('admin.addSchemeError'));
       }
-      setName('');
-      setShortName('');
-      setOverview('');
-      setBenefits('');
-      await loadAdmin(token);
+      resetSchemeForm();
+      invalidateSchemeCache();
+      await Promise.all([loadAdmin(token), refreshNotifications()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('admin.addSchemeError'));
     }
@@ -147,6 +178,10 @@ export const AdminDashboardPage: React.FC = () => {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (editingSchemeId === id) {
+      resetSchemeForm();
+    }
+    invalidateSchemeCache();
     await loadAdmin(token);
   };
 
@@ -256,13 +291,33 @@ export const AdminDashboardPage: React.FC = () => {
       ) : tab === 'schemes' ? (
         <div className="space-y-6">
           <form
-            onSubmit={handleAddScheme}
-            className="bg-white border border-[#E5E7EB] rounded-xl p-6 space-y-5"
+            onSubmit={handleSaveScheme}
+            className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 space-y-5"
           >
-            <h2 className="text-lg font-bold text-[#17613A] flex items-center gap-2">
-              <Plus className="w-4 h-4" />
-              <span>{t('admin.addSchemeTitle')}</span>
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-[#17613A] flex items-center gap-2">
+                {editingSchemeId !== null ? (
+                  <Pencil className="w-4 h-4 text-[#F47721]" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+                <span>
+                  {editingSchemeId !== null
+                    ? t('admin.editSchemeTitle')
+                    : t('admin.addSchemeTitle')}
+                </span>
+              </h2>
+              {editingSchemeId !== null && (
+                <button
+                  type="button"
+                  onClick={resetSchemeForm}
+                  className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-[#303030] bg-[#F5F8F5] hover:bg-[#E5E7EB] rounded"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{t('admin.cancelEditBtn')}</span>
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <input
                 type="text"
@@ -340,12 +395,25 @@ export const AdminDashboardPage: React.FC = () => {
                 className="px-3 py-2 text-sm border border-[#E5E7EB] rounded sm:col-span-2"
               />
             </div>
-            <button
-              type="submit"
-              className="px-5 py-2 bg-[#F47721] hover:bg-[#d96312] text-white text-sm font-semibold rounded"
-            >
-              {t('admin.publishSchemeBtn')}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                className="px-5 py-2 bg-[#F47721] hover:bg-[#d96312] text-white text-sm font-semibold rounded"
+              >
+                {editingSchemeId !== null
+                  ? t('admin.updateSchemeBtn')
+                  : t('admin.publishSchemeBtn')}
+              </button>
+              {editingSchemeId !== null && (
+                <button
+                  type="button"
+                  onClick={resetSchemeForm}
+                  className="px-4 py-2 border border-[#E5E7EB] hover:bg-[#F5F8F5] text-[#303030] text-sm font-medium rounded"
+                >
+                  {t('admin.cancelEditBtn')}
+                </button>
+              )}
+            </div>
           </form>
 
           <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-x-auto">
@@ -368,15 +436,25 @@ export const AdminDashboardPage: React.FC = () => {
                     <td className="p-3.5">{tEnum(t, 'govLevels', s.governmentLevel)}</td>
                     <td className="p-3.5">{tEnum(t, 'schemeCategories', s.category)}</td>
                     <td className="p-3.5 tabular-nums">{s.lastVerifiedDate}</td>
-                    <td className="p-3.5 text-end">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteScheme(s.id)}
-                        aria-label={t('admin.deleteAria', { name: s.shortName })}
-                        className="p-1.5 text-red-600 hover:bg-red-50 rounded"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <td className="p-3.5 text-end whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditScheme(s)}
+                          aria-label={t('admin.editAria', { name: s.shortName })}
+                          className="p-1.5 text-[#17613A] hover:bg-[#F5F8F5] rounded"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteScheme(s.id)}
+                          aria-label={t('admin.deleteAria', { name: s.shortName })}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
