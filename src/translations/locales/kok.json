@@ -309,7 +309,9 @@
     "keyBenefits": "मुखेल फायदे",
     "eligibilitySummary": "पात्रता सारांश",
     "requiredDocuments": "आवश्यक कागदपत्रां",
-    "applicationProcedure": "अर्ज करण्याची प्रक्रिया"
+    "applicationProcedure": "अर्ज करण्याची प्रक्रिया",
+    "departmentLabel": "अंमलबजावणी विभाग:",
+    "officialReference": "अधिकृत संदर्भ वेबसाइट"
   },
   "eligibility": {
     "title": "सरकारी योज़ना पात्रता तपासणी",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "सेंद्रिय व नैसर्गिक शेती",
     "Crop Diversification": "पिक विविधीकरण",
     "Horticulture & Inputs": "बागायती व इनपुट्स",
-    "Crop Relief & Inputs": "पिक मदत व इनपुट्स"
+    "Crop Relief & Inputs": "पिक मदत व इनपुट्स",
+    "Dairy, Livestock & Fisheries": "दुग्ध, पशुसंवर्धन आनी मत्स्यव्यवसाय",
+    "Farmer Pension & Welfare": "शेती पेन्शन आनी कल्याण",
+    "Agricultural Marketing": "कृषी विपणन"
   },
   "agriCategories": {
     "All": "सगळीं",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "कृषी यंत्रां",
     "Precision & Digital Agriculture": "अचूक व डिजिटल शेती",
     "Foreign & Global AgTech": "बाह्य आनी जागतिक अॅग्रीटेक"
+  },
+  "schemeStatuses": {
+    "Active": "सक्रीय",
+    "Discontinued": "बंद",
+    "Temporarily Closed": "तात्पुरते बंद"
   }
 }

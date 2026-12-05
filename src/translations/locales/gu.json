@@ -309,7 +309,9 @@
     "keyBenefits": "મુખ્ય ફાયદા",
     "eligibilitySummary": "પાત્રતાનો સારાંશ",
     "requiredDocuments": "જરૂરી દસ્તાવેજો",
-    "applicationProcedure": "અરજી કરવાની પ્રક્રિયા"
+    "applicationProcedure": "અરજી કરવાની પ્રક્રિયા",
+    "departmentLabel": "અમલીકરણ વિભાગ:",
+    "officialReference": "સત્તાવાર સંદર્ભ વેબસાઇટ"
   },
   "eligibility": {
     "title": "સરકારી યોજના પાત્રતા તપાસનાર",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "જૈવિક અને પ્રાકૃતિક ખેતી",
     "Crop Diversification": "પાક વૈવિધ્યકરણ",
     "Horticulture & Inputs": "બાગાયત અને કૃષિ સાધન સામગ્રી",
-    "Crop Relief & Inputs": "પાક રાહત અને કૃષિ સાધન સામગ્રી"
+    "Crop Relief & Inputs": "પાક રાહત અને કૃષિ સાધન સામગ્રી",
+    "Dairy, Livestock & Fisheries": "ડેરી, પશુપાલન અને મત્સ્યોદ્યોગ",
+    "Farmer Pension & Welfare": "ખેડૂત પેન્શન અને કલ્યાણ",
+    "Agricultural Marketing": "કૃષિ માર્કેટિંગ"
   },
   "agriCategories": {
     "All": "બધું",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "કૃષિ મશીનરી",
     "Precision & Digital Agriculture": "ચોકસાઈપૂર્ણ અને ડિજિટલ ખેતી",
     "Foreign & Global AgTech": "વિદેશી અને વૈશ્વિક એગ્રીટેક"
+  },
+  "schemeStatuses": {
+    "Active": "સક્રિય",
+    "Discontinued": "બંધ",
+    "Temporarily Closed": "હંગામી ધોરણે બંધ"
   }
 }

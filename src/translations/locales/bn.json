@@ -309,7 +309,9 @@
     "keyBenefits": "প্রধান সুবিধাগুলি",
     "eligibilitySummary": "যোগ্যতার সারসংক্ষেপ",
     "requiredDocuments": "প্রয়োজনীয় নথি",
-    "applicationProcedure": "আবেদনের পদ্ধতি"
+    "applicationProcedure": "আবেদনের পদ্ধতি",
+    "departmentLabel": "বাস্তবায়নকারী বিভাগ:",
+    "officialReference": "সরকারি রেফারেন্স ওয়েবসাইট"
   },
   "eligibility": {
     "title": "সরকারি প্রকল্পের যোগ্যতা যাচাইকারী",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "জৈব ও প্রাকৃতিক কৃষি",
     "Crop Diversification": "ফসল বৈচিত্র্য",
     "Horticulture & Inputs": "উদ্যানবিদ্যা ও ইনপুট",
-    "Crop Relief & Inputs": "ফসল সহায়তা ও ইনপুট"
+    "Crop Relief & Inputs": "ফসল সহায়তা ও ইনপুট",
+    "Dairy, Livestock & Fisheries": "দুগ্ধ, পশুসম্পদ ও মৎস্য চাষ",
+    "Farmer Pension & Welfare": "কৃষক পেনশন ও কল্যাণ",
+    "Agricultural Marketing": "কৃষি বিপণন"
   },
   "agriCategories": {
     "All": "সব",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "কৃষি যন্ত্রপাতি",
     "Precision & Digital Agriculture": "নির্ভুল ও ডিজিটাল কৃষি",
     "Foreign & Global AgTech": "বিদেশি ও বিশ্বব্যাপী এগ্রি-টেক"
+  },
+  "schemeStatuses": {
+    "Active": "সক্রিয়",
+    "Discontinued": "বন্ধ",
+    "Temporarily Closed": "সাময়িকভাবে বন্ধ"
   }
 }

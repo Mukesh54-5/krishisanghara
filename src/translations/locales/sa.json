@@ -309,7 +309,9 @@
     "keyBenefits": "मुख्य लाभाः",
     "eligibilitySummary": "पात्रता सारांशः",
     "requiredDocuments": "आवश्यकानि दस्तावेजानि",
-    "applicationProcedure": "आवेदन प्रक्रिया"
+    "applicationProcedure": "आवेदन प्रक्रिया",
+    "departmentLabel": "कार्यान्वयनविभागः:",
+    "officialReference": "आधिकारिकसन्दर्भसङ्केतस्थलम्"
   },
   "eligibility": {
     "title": "सरकारी योजना पात्रता परीक्षकः",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "जैविक एवं प्राकृतिक कृषि",
     "Crop Diversification": "फसल-विविधीकरणम्",
     "Horticulture & Inputs": "उद्यानविज्ञानम् तथा निविष्टाः",
-    "Crop Relief & Inputs": "फसल-सहायता तथा निविष्टाः"
+    "Crop Relief & Inputs": "फसल-सहायता तथा निविष्टाः",
+    "Dairy, Livestock & Fisheries": "दुग्ध-पशुपालन-मत्स्यपालनम्",
+    "Farmer Pension & Welfare": "कृषकपिञ्छन-कल्याणम्",
+    "Agricultural Marketing": "कृषिविपणनम्"
   },
   "agriCategories": {
     "All": "सभी",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "कृषि मशीनरी",
     "Precision & Digital Agriculture": "सटीक तथा डिजिटल-कृषि",
     "Foreign & Global AgTech": "विदेशी और वैश्विक कृषि-तकनीक"
+  },
+  "schemeStatuses": {
+    "Active": "सक्रियम्",
+    "Discontinued": "पिहितम्",
+    "Temporarily Closed": "सामयिकं पिहितम्"
   }
 }

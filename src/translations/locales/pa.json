@@ -309,7 +309,9 @@
     "keyBenefits": "ਮੁੱਖ ਲਾਭ",
     "eligibilitySummary": "ਯੋਗਤਾ ਸੰਖੇਪ",
     "requiredDocuments": "ਲੋੜੀਂਦੇ ਦਸਤਾਵੇਜ਼",
-    "applicationProcedure": "ਅਰਜ਼ੀ ਪ੍ਰਕਿਰਿਆ"
+    "applicationProcedure": "ਅਰਜ਼ੀ ਪ੍ਰਕਿਰਿਆ",
+    "departmentLabel": "ਲਾਗੂ ਕਰਨ ਵਾਲਾ ਵਿਭਾਗ:",
+    "officialReference": "ਅਧਿਕਾਰਤ ਹਵਾਲਾ ਵੈੱਬਸਾਈਟ"
   },
   "eligibility": {
     "title": "ਸਰਕਾਰੀ ਯੋਜਨਾ ਯੋਗਤਾ ਚੈੱਕਰ",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "ਜੈਵਿਕ ਅਤੇ ਕੁਦਰਤੀ ਖੇਤੀ",
     "Crop Diversification": "ਫਸਲੀ ਵਿਭਿੰਨਤਾ",
     "Horticulture & Inputs": "ਬਾਗਬਾਨੀ ਅਤੇ ਖੇਤੀ ਸਮੱਗਰੀ",
-    "Crop Relief & Inputs": "ਫਸਲਾਂ ਦਾ ਮੁਆਵਜ਼ਾ ਅਤੇ ਸਮੱਗਰੀ"
+    "Crop Relief & Inputs": "ਫਸਲਾਂ ਦਾ ਮੁਆਵਜ਼ਾ ਅਤੇ ਸਮੱਗਰੀ",
+    "Dairy, Livestock & Fisheries": "ਡੇਅਰੀ, ਪਸ਼ੂ ਪਾਲਣ ਅਤੇ ਮੱਛੀ ਪਾਲਣ",
+    "Farmer Pension & Welfare": "ਕਿਸਾਨ ਪੈਨਸ਼ਨ ਅਤੇ ਭਲਾਈ",
+    "Agricultural Marketing": "ਖੇਤੀਬਾੜੀ ਮਾਰਕੀਟਿੰਗ"
   },
   "agriCategories": {
     "All": "ਸਭ",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "ਖੇਤੀਬਾੜੀ ਮਸ਼ੀਨਰੀ",
     "Precision & Digital Agriculture": "ਸਟੀਕ ਅਤੇ ਡਿਜੀਟਲ ਖੇਤੀ",
     "Foreign & Global AgTech": "ਵਿਦੇਸ਼ੀ ਅਤੇ ਗਲੋਬਲ ਐਗਰੀ-ਟੈਕ"
+  },
+  "schemeStatuses": {
+    "Active": "ਸਰਗਰਮ",
+    "Discontinued": "ਬੰਦ",
+    "Temporarily Closed": "ਆਰਜ਼ੀ ਤੌਰ 'ਤੇ ਬੰਦ"
   }
 }

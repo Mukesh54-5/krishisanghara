@@ -20,6 +20,9 @@ const SCHEME_CATEGORIES = [
   'Crop Diversification',
   'Horticulture & Inputs',
   'Crop Relief & Inputs',
+  'Dairy, Livestock & Fisheries',
+  'Farmer Pension & Welfare',
+  'Agricultural Marketing',
 ];
 
 const FARMER_CATEGORIES = [
@@ -106,7 +109,16 @@ export const SchemesPage: React.FC = () => {
   useEffect(() => {
     if (currentLang === 'en' || schemes.length === 0) return;
     requestTranslation(
-      schemes.flatMap((s) => [s.shortName, s.name, s.overview, s.benefits, s.eligibilitySummary])
+      schemes.flatMap((s) =>
+        [
+          s.shortName,
+          s.name,
+          s.overview,
+          s.benefits,
+          s.eligibilitySummary,
+          s.eligibilityRules?.department,
+        ].filter((v): v is string => Boolean(v))
+      )
     );
   }, [currentLang, schemes, requestTranslation]);
 

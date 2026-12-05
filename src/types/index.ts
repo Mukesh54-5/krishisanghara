@@ -29,6 +29,9 @@ export interface EligibilityRules {
   maxLandAcres?: number;
   minLandAcres?: number;
   farmingTypes?: string[];
+  department?: string;
+  status?: 'Active' | 'Discontinued' | 'Temporarily Closed' | string;
+  referenceUrl?: string;
   notes: string[];
 }
 

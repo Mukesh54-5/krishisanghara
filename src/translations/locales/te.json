@@ -309,7 +309,9 @@
     "keyBenefits": "ముఖ్య ప్రయోజనాలు",
     "eligibilitySummary": "అర్హత సారాంశం",
     "requiredDocuments": "అవసరమైన పత్రాలు",
-    "applicationProcedure": "దరఖాస్తు విధానం"
+    "applicationProcedure": "దరఖాస్తు విధానం",
+    "departmentLabel": "అమలు చేసే విభాగం:",
+    "officialReference": "అధికారిక రిఫరెన్స్ వెబ్‌సైట్"
   },
   "eligibility": {
     "title": "ప్రభుత్వ పథకం అర్హత తనిఖీ",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "సేంద్రియ & సహజ వ్యవసాయం",
     "Crop Diversification": "పంట వైవిధ్యీకరణ",
     "Horticulture & Inputs": "ఉద్యానశాస్త్రం & ఇన్‌పుట్లు",
-    "Crop Relief & Inputs": "పంట ఉపశమనం & ఇన్‌పుట్లు"
+    "Crop Relief & Inputs": "పంట ఉపశమనం & ఇన్‌పుట్లు",
+    "Dairy, Livestock & Fisheries": "డెయిరీ, పశుసంవర్ధక మరియు మత్స్యశాఖ",
+    "Farmer Pension & Welfare": "రైతు పెన్షన్ మరియు సంక్షేమం",
+    "Agricultural Marketing": "వ్యవసాయ మార్కెటింగ్"
   },
   "agriCategories": {
     "All": "అన్నీ",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "వ్యవసాయ యంత్రాలు",
     "Precision & Digital Agriculture": "ఖచ్చిత & డిజిటల్ వ్యవసాయం",
     "Foreign & Global AgTech": "విదేశీ & అంతర్జాతీయ అగ్రిటెక్"
+  },
+  "schemeStatuses": {
+    "Active": "క్రియాశీల",
+    "Discontinued": "నిలిపివేయబడింది",
+    "Temporarily Closed": "తాత్కాలికంగా మూసివేయబడింది"
   }
 }

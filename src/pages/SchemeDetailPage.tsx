@@ -68,6 +68,7 @@ export const SchemeDetailPage: React.FC = () => {
       scheme.overview,
       scheme.benefits,
       scheme.eligibilitySummary,
+      ...(scheme.eligibilityRules?.department ? [scheme.eligibilityRules.department] : []),
       ...(scheme.objectives || []),
       ...(scheme.eligibilityRules?.notes || []),
       ...(scheme.requiredDocuments || []),
@@ -106,6 +107,15 @@ export const SchemeDetailPage: React.FC = () => {
   }
 
   const displayShortName = tr(scheme.shortName);
+  const department = scheme.eligibilityRules?.department || '';
+  const status = scheme.eligibilityRules?.status || 'Active';
+  const referenceUrl = scheme.eligibilityRules?.referenceUrl || '';
+  const statusClass =
+    status === 'Discontinued'
+      ? 'text-red-700 bg-red-50 border-red-200'
+      : status === 'Temporarily Closed'
+        ? 'text-amber-800 bg-amber-50 border-amber-200'
+        : 'text-[#17613A] bg-[#F5F8F5] border-[#207747]/30';
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
@@ -149,6 +159,10 @@ export const SchemeDetailPage: React.FC = () => {
               <span aria-hidden="true">·</span>
               <span>{tEnum(t, 'schemeCategories', scheme.category)}</span>
               <span aria-hidden="true">·</span>
+              <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded border ${statusClass}`}>
+                {tEnum(t, 'schemeStatuses', status)}
+              </span>
+              <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 text-[#303030]/75 tabular-nums">
                 <CalendarCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 {t('schemeDetail.lastVerified')} {scheme.lastVerifiedDate}
@@ -158,6 +172,13 @@ export const SchemeDetailPage: React.FC = () => {
             <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#17613A] leading-tight">
               {tr(scheme.name)}
             </h1>
+
+            {department && (
+              <p className="mt-1.5 text-sm font-medium text-[#303030]/80">
+                <span className="text-[#17613A] font-semibold">{t('schemeDetail.departmentLabel')} </span>
+                {tr(department)}
+              </p>
+            )}
           </div>
         </div>
 
@@ -175,6 +196,18 @@ export const SchemeDetailPage: React.FC = () => {
             <span>{t('schemeDetail.visitOfficialPortal')}</span>
             <ExternalLink className="w-4 h-4" aria-hidden="true" />
           </a>
+
+          {referenceUrl && referenceUrl !== scheme.officialUrl && (
+            <a
+              href={referenceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#E5E7EB] hover:border-[#17613A] text-[#17613A] text-sm font-semibold rounded transition-colors"
+            >
+              <span>{t('schemeDetail.officialReference')}</span>
+              <ExternalLink className="w-4 h-4" aria-hidden="true" />
+            </a>
+          )}
 
           <Link
             to={`/eligibility?schemeId=${scheme.id}`}

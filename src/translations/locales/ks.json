@@ -309,7 +309,9 @@
     "keyBenefits": "मुख्य फायदे",
     "eligibilitySummary": "अहिलियत का खुलासा",
     "requiredDocuments": "ज़रूरी दस्तावेज़",
-    "applicationProcedure": "आवेदन का तरीका"
+    "applicationProcedure": "आवेदन का तरीका",
+    "departmentLabel": "अमल करन वोल विभाग:",
+    "officialReference": "आधिकारिक हवाला वेबसाइट"
   },
   "eligibility": {
     "title": "सरकारी स्कीम अहिलियत जांचकर्ता",
@@ -787,7 +789,15 @@
     "Organic & Natural Farming": "ऑर्गेनिक और कुदरती खेती",
     "Crop Diversification": "फसल विविधीकरण",
     "Horticulture & Inputs": "बागवानी और इनपुट",
-    "Crop Relief & Inputs": "फसल राहत और इनपुट"
+    "Crop Relief & Inputs": "फसल राहत और इनपुट",
+    "Dairy, Livestock & Fisheries": "डेयरी, पशुपालन और मछली पालन",
+    "Farmer Pension & Welfare": "किसान पेंशन और कल्याण",
+    "Agricultural Marketing": "ज़रायती मार्केटिंग"
+  },
+  "schemeStatuses": {
+    "Active": "सक्रिय",
+    "Discontinued": "बंद",
+    "Temporarily Closed": "वक़्ती तौर पर बंद"
   },
   "agriCategories": {
     "All": "सर्य",

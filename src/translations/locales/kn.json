@@ -309,7 +309,9 @@
     "keyBenefits": "ಪ್ರಮುಖ ಪ್ರಯೋಜನಗಳು",
     "eligibilitySummary": "ಅರ್ಹತೆ ಸಾರಾಂಶ",
     "requiredDocuments": "ಅಗತ್ಯವಿರುವ ದಾಖಲೆಗಳು",
-    "applicationProcedure": "ಅರ್ಜಿ ಸಲ್ಲಿಸುವ ವಿಧಾನ"
+    "applicationProcedure": "ಅರ್ಜಿ ಸಲ್ಲಿಸುವ ವಿಧಾನ",
+    "departmentLabel": "ಅನುಷ್ಠಾನ ಇಲಾಖೆ:",
+    "officialReference": "ಅಧಿಕೃತ ಉಲ್ಲೇಖ ವೆಬ್‌ಸೈಟ್"
   },
   "eligibility": {
     "title": "ಸರ್ಕಾರಿ ಯೋಜನೆ ಅರ್ಹತೆ ಪರಿಶೀಲನೆ",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "ಸಾವಯವ ಮತ್ತು ನೈಸರ್ಗಿಕ ಕೃಷಿ",
     "Crop Diversification": "ಬೆಳೆ ವೈವಿಧ್ಯೀಕರಣ",
     "Horticulture & Inputs": "ತೋಟಗಾರಿಕೆ ಮತ್ತು ಪರಿಕರಗಳು",
-    "Crop Relief & Inputs": "ಬೆಳೆ ಪರಿಹಾರ ಮತ್ತು ಪರಿಕರಗಳು"
+    "Crop Relief & Inputs": "ಬೆಳೆ ಪರಿಹಾರ ಮತ್ತು ಪರಿಕರಗಳು",
+    "Dairy, Livestock & Fisheries": "ಹೈನುಗಾರಿಕೆ, ಪಶುಸಂಗೋಪನೆ ಮತ್ತು ಮೀನುಗಾರಿಕೆ",
+    "Farmer Pension & Welfare": "ರೈತ ಪಿಂಚಣಿ ಮತ್ತು ಕಲ್ಯಾಣ",
+    "Agricultural Marketing": "ಕೃಷಿ ಮಾರುಕಟ್ಟೆ"
   },
   "agriCategories": {
     "All": "ಎಲ್ಲಾ",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "ಕೃಷಿ ಯಂತ್ರೋಪಕರಣಗಳು",
     "Precision & Digital Agriculture": "ನಿಖರ ಮತ್ತು ಡಿಜಿಟಲ್ ಕೃಷಿ",
     "Foreign & Global AgTech": "ವಿದೇಶಿ ಮತ್ತು ಜಾಗತಿಕ ಕೃಷಿ ತಂತ್ರಜ್ಞಾನ"
+  },
+  "schemeStatuses": {
+    "Active": "ಸಕ್ರಿಯ",
+    "Discontinued": "ಸ್ಥಗಿತಗೊಂಡಿದೆ",
+    "Temporarily Closed": "ತಾತ್ಕಾಲಿಕವಾಗಿ ಮುಚ್ಚಲಾಗಿದೆ"
   }
 }

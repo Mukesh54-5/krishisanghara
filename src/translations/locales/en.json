@@ -309,7 +309,9 @@
     "keyBenefits": "Key Benefits",
     "eligibilitySummary": "Eligibility Summary",
     "requiredDocuments": "Required Documents",
-    "applicationProcedure": "Application Procedure"
+    "applicationProcedure": "Application Procedure",
+    "departmentLabel": "Implementing Department:",
+    "officialReference": "Official Reference Website"
   },
   "eligibility": {
     "title": "Government Scheme Eligibility Checker",
@@ -787,7 +789,15 @@
     "Organic & Natural Farming": "Organic & Natural Farming",
     "Crop Diversification": "Crop Diversification",
     "Horticulture & Inputs": "Horticulture & Inputs",
-    "Crop Relief & Inputs": "Crop Relief & Inputs"
+    "Crop Relief & Inputs": "Crop Relief & Inputs",
+    "Dairy, Livestock & Fisheries": "Dairy, Livestock & Fisheries",
+    "Farmer Pension & Welfare": "Farmer Pension & Welfare",
+    "Agricultural Marketing": "Agricultural Marketing"
+  },
+  "schemeStatuses": {
+    "Active": "Active",
+    "Discontinued": "Discontinued",
+    "Temporarily Closed": "Temporarily Closed"
   },
   "agriCategories": {
     "All": "All",

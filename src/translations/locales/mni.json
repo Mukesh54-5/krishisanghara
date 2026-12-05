@@ -309,7 +309,9 @@
     "keyBenefits": "মুখ্য কান্নবশিং",
     "eligibilitySummary": "তৌবা ঙম্বগী সন্মরি",
     "requiredDocuments": "মথৌ তাবা দক্বুমেন্তশিং",
-    "applicationProcedure": "এপ্লিকেসন তৌবগী থৌওং"
+    "applicationProcedure": "এপ্লিকেসন তৌবগী থৌওং",
+    "departmentLabel": "ইমপ্লিমেন্টিং দিপার্তমেন্ত:",
+    "officialReference": "অফিসিয়েল রেফারেন্স ওইবসাইত"
   },
   "eligibility": {
     "title": "সরকারগী স্কিমগী তৌবা ঙম্বগী চেক তৌবা",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "অর্গানিক অমসুং ন্যাচরেল ফার্মিং",
     "Crop Diversification": "ফসল বৈচিত্র্য",
     "Horticulture & Inputs": "হর্টিকল্চর অমসুং ইনপুতশিং",
-    "Crop Relief & Inputs": "হাওজিলগী মতেং অমসুং ইনপুতশিং"
+    "Crop Relief & Inputs": "হাওজিলগী মতেং অমসুং ইনপুতশিং",
+    "Dairy, Livestock & Fisheries": "দাইরি, লাইভস্তোক এন্দ ফিশরীজ",
+    "Farmer Pension & Welfare": "ফার্মর পেন্সন এন্দ ৱেলফেয়ার",
+    "Agricultural Marketing": "এগ্রিকালচরেল মার্কেতিং"
   },
   "agriCategories": {
     "All": "ফুংনা",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "এগ্রিকালচরেল মচিনারি",
     "Precision & Digital Agriculture": "প্রিসিশন অমসুং দিজীতল এগ্রিকাল্চর",
     "Foreign & Global AgTech": "ফোরিন অমসুং গ্লোবেল এগ্রিতেক"
+  },
+  "schemeStatuses": {
+    "Active": "এক্তিব",
+    "Discontinued": "দিসকন্তিনিউদ",
+    "Temporarily Closed": "তেম্পোরারিলি ক্লোজদ"
   }
 }

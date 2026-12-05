@@ -1242,12 +1242,15 @@ app.get('/api/schemes', async (req, res) => {
     if (search && typeof search === 'string' && search.trim()) {
       const q = search.trim().toLowerCase();
       rows = rows.filter((s) => {
+        const dept = s.eligibilityRules?.department || '';
+        const status = s.eligibilityRules?.status || 'Active';
         const trName = cacheMap?.get(s.name) || '';
         const trShort = cacheMap?.get(s.shortName) || '';
         const trOverview = cacheMap?.get(s.overview) || '';
         const trBenefits = cacheMap?.get(s.benefits) || '';
         const trCategory = cacheMap?.get(s.category) || '';
         const trState = cacheMap?.get(s.stateName) || '';
+        const trDept = (dept && cacheMap?.get(dept)) || '';
         return (
           s.name.toLowerCase().includes(q) ||
           s.shortName.toLowerCase().includes(q) ||
@@ -1256,12 +1259,15 @@ app.get('/api/schemes', async (req, res) => {
           s.overview.toLowerCase().includes(q) ||
           s.category.toLowerCase().includes(q) ||
           s.benefits.toLowerCase().includes(q) ||
+          dept.toLowerCase().includes(q) ||
+          status.toLowerCase().includes(q) ||
           trName.toLowerCase().includes(q) ||
           trShort.toLowerCase().includes(q) ||
           trOverview.toLowerCase().includes(q) ||
           trBenefits.toLowerCase().includes(q) ||
           trCategory.toLowerCase().includes(q) ||
-          trState.toLowerCase().includes(q)
+          trState.toLowerCase().includes(q) ||
+          trDept.toLowerCase().includes(q)
         );
       });
     }

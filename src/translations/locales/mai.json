@@ -309,7 +309,9 @@
     "keyBenefits": "मुख्य लाभ",
     "eligibilitySummary": "पात्रता सारांश",
     "requiredDocuments": "आवश्यक दस्तावेज",
-    "applicationProcedure": "आवेदन प्रक्रिया"
+    "applicationProcedure": "आवेदन प्रक्रिया",
+    "departmentLabel": "कार्यान्वयन विभाग:",
+    "officialReference": "आधिकारिक संदर्भ वेबसाइट"
   },
   "eligibility": {
     "title": "सरकारी योजना पात्रता जाँचकर्ता",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "जैविक आ प्राकृतिक खेती",
     "Crop Diversification": "फसल विविधता",
     "Horticulture & Inputs": "बागवानी आ इनपुट्स",
-    "Crop Relief & Inputs": "फसल राहत आ इनपुट्स"
+    "Crop Relief & Inputs": "फसल राहत आ इनपुट्स",
+    "Dairy, Livestock & Fisheries": "डेयरी, पशुपालन आ मत्स्य पालन",
+    "Farmer Pension & Welfare": "किसान पेंशन आ कल्याण",
+    "Agricultural Marketing": "कृषि विपणन"
   },
   "agriCategories": {
     "All": "सभ",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "कृषि यंत्र",
     "Precision & Digital Agriculture": "सटीक आ डिजिटल कृषि",
     "Foreign & Global AgTech": "विदेशी एवं वैश्विक एगटेक"
+  },
+  "schemeStatuses": {
+    "Active": "सक्रिय",
+    "Discontinued": "बंद",
+    "Temporarily Closed": "अस्थायी रूप सँ बंद"
   }
 }

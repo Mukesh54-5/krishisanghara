@@ -309,7 +309,9 @@
     "keyBenefits": "முக்கியப் பலன்கள்",
     "eligibilitySummary": "தகுதிச் சுருக்கம்",
     "requiredDocuments": "தேவையான ஆவணங்கள்",
-    "applicationProcedure": "விண்ணப்பிக்கும் முறை"
+    "applicationProcedure": "விண்ணப்பிக்கும் முறை",
+    "departmentLabel": "செயல்படுத்தும் துறை:",
+    "officialReference": "அதிகாரப்பூர்வ குறிப்பு இணையதளம்"
   },
   "eligibility": {
     "title": "அரசுத் திட்டத் தகுதி சரிபார்ப்பான்",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "இயற்கை மற்றும் அங்கக விவசாயம்",
     "Crop Diversification": "பயிர் பல்வகைப்படுத்துதல்",
     "Horticulture & Inputs": "தோட்டக்கலை மற்றும் இடுபொருட்கள்",
-    "Crop Relief & Inputs": "பயிர் நிவாரணம் மற்றும் இடுபொருட்கள்"
+    "Crop Relief & Inputs": "பயிர் நிவாரணம் மற்றும் இடுபொருட்கள்",
+    "Dairy, Livestock & Fisheries": "பால் பண்ணை, கால்நடை மற்றும் மீன்வளம்",
+    "Farmer Pension & Welfare": "விவசாயிகள் ஓய்வூதியம் மற்றும் நலன்",
+    "Agricultural Marketing": "வேளாண் சந்தைப்படுத்தல்"
   },
   "agriCategories": {
     "All": "அனைத்தும்",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "வேளாண் இயந்திரங்கள்",
     "Precision & Digital Agriculture": "துல்லியமான மற்றும் டிஜிட்டல் விவசாயம்",
     "Foreign & Global AgTech": "வெளிநாட்டு மற்றும் உலகளாவிய வேளாண் தொழில்நுட்பம்"
+  },
+  "schemeStatuses": {
+    "Active": "செயலில் உள்ளது",
+    "Discontinued": "நிறுத்தப்பட்டது",
+    "Temporarily Closed": "தற்காலிகமாக மூடப்பட்டது"
   }
 }

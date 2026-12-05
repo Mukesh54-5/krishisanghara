@@ -309,7 +309,9 @@
     "keyBenefits": "പ്രധാന ആനുകൂല്യങ്ങൾ",
     "eligibilitySummary": "യോഗ്യതാ സംഗ്രഹം",
     "requiredDocuments": "ആവശ്യമായ രേഖകൾ",
-    "applicationProcedure": "അപേക്ഷാ നടപടിക്രമം"
+    "applicationProcedure": "അപേക്ഷാ നടപടിക്രമം",
+    "departmentLabel": "നടപ്പാക്കുന്ന വകുപ്പ്:",
+    "officialReference": "ഔദ്യോഗിക റഫറൻസ് വെബ്സൈറ്റ്"
   },
   "eligibility": {
     "title": "സർക്കാർ പദ്ധതി യോഗ്യതാ പരിശോധന",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "ജൈവ & പ്രകൃതിദത്ത കൃഷി",
     "Crop Diversification": "വളർച്ചാ വൈവിധ്യം",
     "Horticulture & Inputs": "തോട്ടവളർച്ചയും ഇൻപുട്ടുകളും",
-    "Crop Relief & Inputs": "വളർച്ചാ സഹായവും ഇൻപുട്ടുകളും"
+    "Crop Relief & Inputs": "വളർച്ചാ സഹായവും ഇൻപുട്ടുകളും",
+    "Dairy, Livestock & Fisheries": "ക്ഷീരോല്പാദനം, മൃഗസംരക്ഷണം, മത്സ്യബന്ധനം",
+    "Farmer Pension & Welfare": "കർഷക പെൻഷനും ക്ഷേമവും",
+    "Agricultural Marketing": "കാർഷിക വിപണനം"
   },
   "agriCategories": {
     "All": "എല്ലാം",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "കാർഷിക യന്ത്രങ്ങൾ",
     "Precision & Digital Agriculture": "പ്രിസിഷൻ & ഡിജിറ്റൽ കൃഷി",
     "Foreign & Global AgTech": "വിദേശ കാർഷിക സാങ്കേതികവിദ്യകൾ"
+  },
+  "schemeStatuses": {
+    "Active": "സജീവമാണ്",
+    "Discontinued": "നിർത്തലാക്കി",
+    "Temporarily Closed": "താല്ക്കാലികമായി അടച്ചു"
   }
 }

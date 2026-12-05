@@ -309,7 +309,9 @@
     "keyBenefits": "गाहाइ दफा",
     "eligibilitySummary": "मेहेरगोनांथिनि गुसुं",
     "requiredDocuments": "गोनां कागोजफोर",
-    "applicationProcedure": "नाजानायनि राहा"
+    "applicationProcedure": "नाजानायनि राहा",
+    "departmentLabel": "उफ्रा जानाय बिभाग:",
+    "officialReference": "आधिकारिक रिफारेन्स वेबसाइट"
   },
   "eligibility": {
     "title": "सरकारनि बिथांखि मेहेरगोनांथि जाचायग्रा",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "जैविक और प्राकृतिक खेती",
     "Crop Diversification": "फसल विविधीकरण",
     "Horticulture & Inputs": "बागवानी एवं इनपुट्स",
-    "Crop Relief & Inputs": "फसल राहत एवं इनपुट्स"
+    "Crop Relief & Inputs": "फसल राहत एवं इनपुट्स",
+    "Dairy, Livestock & Fisheries": "दैयारी, लाइभस्तोक आरो फिशारिस",
+    "Farmer Pension & Welfare": "कृषक पेन्सन आरो कल्याण",
+    "Agricultural Marketing": "कृषि बाजार"
   },
   "agriCategories": {
     "All": "सभी",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "कृषि मेशिनारि",
     "Precision & Digital Agriculture": "सटीक एवं डिजिटल कृषि",
     "Foreign & Global AgTech": "विदेशी एवं वैश्विक कृषि प्रौद्योगिकी"
+  },
+  "schemeStatuses": {
+    "Active": "सक्रिय",
+    "Discontinued": "बंद खालामनाय",
+    "Temporarily Closed": "अस्थायी रूपै बन्द"
   }
 }

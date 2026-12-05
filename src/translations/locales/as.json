@@ -309,7 +309,9 @@
     "keyBenefits": "মুখ্য লাভসমূহ",
     "eligibilitySummary": "যোগ্যতাৰ সাৰাংশ",
     "requiredDocuments": "প্ৰয়োজনীয় নথিপত্ৰ",
-    "applicationProcedure": "আবেদন প্ৰক্ৰিয়া"
+    "applicationProcedure": "আবেদন প্ৰক্ৰিয়া",
+    "departmentLabel": "কাৰ্যকৰী কৰা বিভাগ:",
+    "officialReference": "চৰকাৰী ৰেফাৰেন্স ৱেবছাইট"
   },
   "eligibility": {
     "title": "চৰকাৰী আঁচনিৰ যোগ্যতা পৰীক্ষক",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "জৈৱিক & প্ৰাকৃতিক কৃষি",
     "Crop Diversification": "শস্য বৈচিত্র্যকৰণ",
     "Horticulture & Inputs": "উদ্যানশস্য আৰু ইনপুট",
-    "Crop Relief & Inputs": "শস্যৰ সাহায্য আৰু ইনপুট"
+    "Crop Relief & Inputs": "শস্যৰ সাহায্য আৰু ইনপুট",
+    "Dairy, Livestock & Fisheries": "গাখীৰ, পশুপালন আৰু মৎস্য পালন",
+    "Farmer Pension & Welfare": "কৃষক পেঞ্চন আৰু কল্যাণ",
+    "Agricultural Marketing": "কৃষি বিপণন"
   },
   "agriCategories": {
     "All": "সকলো",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "কৃষি যন্ত্ৰপাতি",
     "Precision & Digital Agriculture": "প্ৰিসিশ্বন আৰু ডিজিটেল কৃষি",
     "Foreign & Global AgTech": "বিদেশী আৰু গোলকীয় কৃষি প্ৰযুক্তি"
+  },
+  "schemeStatuses": {
+    "Active": "সক্ৰিয়",
+    "Discontinued": "বন্ধ",
+    "Temporarily Closed": "অস্থায়ীভাৱে বন্ধ"
   }
 }

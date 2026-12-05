@@ -33,6 +33,7 @@ async function runSeed() {
       officialUrl: schemes.officialUrl,
       logoUrl: schemes.logoUrl,
       lastVerifiedDate: schemes.lastVerifiedDate,
+      eligibilityRules: schemes.eligibilityRules,
     })
     .from(schemes);
 
@@ -53,7 +54,8 @@ async function runSeed() {
       (current.stateName !== item.stateName ||
         current.officialUrl !== item.officialUrl ||
         current.logoUrl !== item.logoUrl ||
-        current.lastVerifiedDate !== item.lastVerifiedDate)
+        current.lastVerifiedDate !== item.lastVerifiedDate ||
+        JSON.stringify(current.eligibilityRules) !== JSON.stringify(item.eligibilityRules))
     );
   });
 
@@ -126,23 +128,26 @@ async function runSeed() {
       await seedBaselineSchemeNotifications(db);
     } else {
       await seedBaselineSchemeNotifications(db);
-      for (const inserted of insertedSchemeRows) {
-        await recordSchemeNotification({
-          targetDb: db,
-          scheme: inserted,
-          eventType: 'created',
-          announcementDate: inserted.lastVerifiedDate,
-          broadcast: false,
-        });
-      }
-      for (const updated of updatedSchemeRows) {
-        await recordSchemeNotification({
-          targetDb: db,
-          scheme: updated,
-          eventType: 'updated',
-          announcementDate: updated.lastVerifiedDate,
-          broadcast: false,
-        });
+      // Avoid emitting 60+ unread notification alerts during a bulk catalog expansion
+      if (insertedSchemeRows.length <= 5 && updatedSchemeRows.length <= 5) {
+        for (const inserted of insertedSchemeRows) {
+          await recordSchemeNotification({
+            targetDb: db,
+            scheme: inserted,
+            eventType: 'created',
+            announcementDate: inserted.lastVerifiedDate,
+            broadcast: false,
+          });
+        }
+        for (const updated of updatedSchemeRows) {
+          await recordSchemeNotification({
+            targetDb: db,
+            scheme: updated,
+            eventType: 'updated',
+            announcementDate: updated.lastVerifiedDate,
+            broadcast: false,
+          });
+        }
       }
     }
   } catch (err) {

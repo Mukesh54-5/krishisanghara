@@ -309,7 +309,9 @@
     "keyBenefits": "ମୁଖ୍ୟ ଉପକାରିତା",
     "eligibilitySummary": "ଯୋଗ୍ୟତାର ସାରାଂଶ",
     "requiredDocuments": "ଆବଶ୍ୟକୀୟ ନଥିପତ୍ର",
-    "applicationProcedure": "ଆବେଦନ ପ୍ରକ୍ରିୟା"
+    "applicationProcedure": "ଆବେଦନ ପ୍ରକ୍ରିୟା",
+    "departmentLabel": "କାର୍ଯ୍ୟକାରୀ ବିଭାଗ:",
+    "officialReference": "ଅଫିସିଆଲ୍ ରେଫରେନ୍ସ ୱେବସାଇଟ୍"
   },
   "eligibility": {
     "title": "ସରକାରୀ ଯୋଜନା ଯୋଗ୍ୟତା ଯାଞ୍ଚକାରୀ",
@@ -787,7 +789,10 @@
     "Organic & Natural Farming": "ଜୈବିକ ଓ ପ୍ରାକୃତିକ କୃଷି",
     "Crop Diversification": "ଫସଲ ବିବିଧକରଣ",
     "Horticulture & Inputs": "ଉଦ୍ୟାନ କୃଷି ଓ ସାର ସାମଗ୍ରୀ",
-    "Crop Relief & Inputs": "ଫସଲ କ୍ଷୟକ୍ଷତି ସହାୟତା ଓ ସାମଗ୍ରୀ"
+    "Crop Relief & Inputs": "ଫସଲ କ୍ଷୟକ୍ଷତି ସହାୟତା ଓ ସାମଗ୍ରୀ",
+    "Dairy, Livestock & Fisheries": "କ୍ଷୀର, ପଶୁସମ୍ପଦ ଏବଂ ମତ୍ସ୍ୟଚାଷ",
+    "Farmer Pension & Welfare": "ଚାଷୀ ପେନ୍ସନ୍ ଏବଂ କଲ୍ୟାଣ",
+    "Agricultural Marketing": "କୃଷି ବଜାର"
   },
   "agriCategories": {
     "All": "ସମସ୍ତ",
@@ -817,5 +822,10 @@
     "Agricultural Machinery": "କୃଷି ଯନ୍ତ୍ରପାତି",
     "Precision & Digital Agriculture": "ସଠିକ୍ ଓ ଡିଜିଟାଲ କୃଷି",
     "Foreign & Global AgTech": "ବିଦେଶୀ ଏବଂ ବିଶ୍ୱସ୍ତରୀୟ ଏଗ୍ରିଟେକ୍"
+  },
+  "schemeStatuses": {
+    "Active": "ସକ୍ରିୟ",
+    "Discontinued": "ବନ୍ଦ",
+    "Temporarily Closed": "ଅସ୍ଥାୟୀ ଭାବେ ବନ୍ଦ"
   }
 }

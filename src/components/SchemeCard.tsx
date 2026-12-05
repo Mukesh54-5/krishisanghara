@@ -15,18 +15,29 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
   const [logoFailed, setLogoFailed] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
 
+  const department = scheme.eligibilityRules?.department || '';
+  const status = scheme.eligibilityRules?.status || 'Active';
+
   const textsToTranslate = useMemo(
-    () => [
-      scheme.shortName,
-      scheme.name,
-      scheme.overview,
-      scheme.benefits,
-      scheme.eligibilitySummary,
-    ],
-    [scheme.shortName, scheme.name, scheme.overview, scheme.benefits, scheme.eligibilitySummary]
+    () =>
+      [
+        scheme.shortName,
+        scheme.name,
+        scheme.overview,
+        scheme.benefits,
+        scheme.eligibilitySummary,
+        department,
+      ].filter(Boolean),
+    [scheme.shortName, scheme.name, scheme.overview, scheme.benefits, scheme.eligibilitySummary, department]
   );
 
   const tr = useObserveTranslate(cardRef, textsToTranslate);
+  const statusClass =
+    status === 'Discontinued'
+      ? 'text-red-700 bg-red-50 border-red-200'
+      : status === 'Temporarily Closed'
+        ? 'text-amber-800 bg-amber-50 border-amber-200'
+        : 'text-[#17613A] bg-[#F5F8F5] border-[#207747]/30';
 
   return (
     <article
@@ -64,11 +75,22 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
               <span>{tEnum(t, 'schemeCategories', scheme.category)}</span>
               <span aria-hidden="true">·</span>
               <span className="text-[#303030]/70">{tEnum(t, 'states', scheme.stateName)}</span>
+              <span
+                className={`ms-auto inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded border ${statusClass}`}
+              >
+                {tEnum(t, 'schemeStatuses', status)}
+              </span>
             </div>
 
             <h3 className="mt-1.5 text-base sm:text-lg font-bold text-[#17613A] leading-snug break-words">
               {tr(scheme.name)}
             </h3>
+
+            {department && (
+              <p className="mt-1 text-xs text-[#303030]/75 line-clamp-1 break-words">
+                {tr(department)}
+              </p>
+            )}
           </div>
         </div>
 

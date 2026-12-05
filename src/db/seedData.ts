@@ -5,6 +5,7 @@ import { EXTRA_ANIMAL_ITEMS } from './extraAnimalsData.ts';
 import { EXTRA_ORGANIC_ITEMS } from './extraOrganicData.ts';
 import { EXTRA_INORGANIC_ITEMS } from './extraInorganicData.ts';
 import { EXTRA_TECHNOLOGY_ITEMS } from './extraTechnologiesData.ts';
+import { EXTRA_SCHEMES } from './extraSchemesData.ts';
 
 export interface SeedScheme {
   slug: string;
@@ -62,6 +63,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['All India'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Department of Agriculture & Farmers Welfare (MoA&FW)',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/schemes/pm-kisan',
       notes: [
         'Farmer family must hold cultivable land as per state/UT land records.',
         'Landless agricultural labourers without cultivable land title are generally not eligible under landholding criteria.',
@@ -107,6 +111,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['All India'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)', 'Landless / Tenant'],
+      department: 'Department of Agriculture & Farmers Welfare (MoA&FW)',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/schemes/pmfby',
       notes: [
         'Applies to notified crops in notified districts/taluks announced by the State Government each season.',
         'Both loanee farmers (KCC borrowers) and non-loanee farmers (including tenant/sharecroppers with valid tenancy proof) can enroll.',
@@ -152,6 +159,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['All India'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)', 'Landless / Tenant'],
+      department: 'Ministry of Agriculture & Farmers Welfare / NABARD / RBI',
+      status: 'Active',
+      referenceUrl: 'https://pmkisan.gov.in/',
       notes: [
         'Available to individual farmers, joint borrowers, tenant farmers, sharecroppers, and animal husbandry/fisheries farmers.',
         'Collateral-free KCC loans up to prescribed RBI limits apply as per bank verification.',
@@ -198,6 +208,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['All India'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Integrated Nutrient Management (INM), MoA&FW',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/schemes/shc',
       notes: [
         'Available to all cultivators through State Agriculture Universities, Krishi Vigyan Kendras (KVKs), and Soil Testing Laboratories.',
         'Samples are collected from grid/farm plots and tested for 12 key soil parameters.',
@@ -241,6 +254,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['All India'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.25,
+      department: 'Ministry of New & Renewable Energy (MNRE)',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/schemes/pm-kusum',
       notes: [
         'Component-B supports standalone off-grid solar agriculture pumps (up to 7.5 HP standard support).',
         'Component-C supports solarization of existing grid-connected agricultural pumps.',
@@ -287,6 +303,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['All India'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
       minLandAcres: 0.2,
+      department: 'Department of Agriculture & Farmers Welfare (RFS / PDMC)',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/schemes/pmksy-pdmc',
       notes: [
         'Requires an existing water source on the farm plot.',
         'Subsidy ceiling usually applies up to 5 hectares per beneficiary family as per guidelines.',
@@ -332,6 +351,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Andhra Pradesh'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Landless / Tenant'],
+      department: 'Department of Agriculture, Government of Andhra Pradesh',
+      status: 'Active',
+      referenceUrl: 'https://apagrisnet.gov.in/',
       notes: [
         'Tenant farmers in Andhra Pradesh must possess a valid CCRC issued through village secretariats.',
         'Aadhaar e-KYC and active NPCI-mapped bank account are mandatory for DBT credit.',
@@ -376,6 +398,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Arunachal Pradesh'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
       minLandAcres: 0.25,
+      department: 'Department of Agriculture, Government of Arunachal Pradesh',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/schemes/anky',
       notes: [
         'Applies across agriculture and allied cultivation clusters identified by District Agriculture Officers.',
         'Requires joint appraisal with State-empaneled scheduled banks for the 45% loan component.',
@@ -420,6 +445,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Assam'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)'],
       minLandAcres: 0.1,
+      department: 'Department of Agriculture, Government of Assam',
+      status: 'Active',
+      referenceUrl: 'https://diragri.assam.gov.in/',
       notes: [
         'Limited to one beneficiary per farming household; government employees and income tax payers are excluded.',
         'Priority is accorded to small and marginal cultivators verified by Agricultural Extension Assistants.',
@@ -463,6 +491,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Bihar'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Landless / Tenant'],
+      department: 'Department of Agriculture, Government of Bihar',
+      status: 'Active',
+      referenceUrl: 'https://state.bihar.gov.in/krishi/',
       notes: [
         'A 13-digit Bihar Farmer Registration ID from dbtagriculture.bihar.gov.in is mandatory before applying.',
         'Input grant windows open specifically for notified calamity-affected Panchayats/Blocks.',
@@ -507,6 +538,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Chhattisgarh'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Dept. of Agriculture Development & Farmer Welfare, Chhattisgarh',
+      status: 'Active',
+      referenceUrl: 'https://cgstate.gov.in/',
       notes: [
         'Requires digital crop survey (Girdawari) and registration through Cooperative Societies / Unified Farmer Portal.',
         'Eligible diversified non-paddy crops also qualify for state input assistance.',
@@ -550,6 +584,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Goa'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Landless / Tenant'],
+      department: 'Directorate of Agriculture, Government of Goa',
+      status: 'Active',
+      referenceUrl: 'https://goaonline.gov.in/',
       notes: [
         'Field panchnama inspection by Taluka Zonal Agricultural Officers (ZAOs) verifies crop damage extent.',
         'Farmers holding a Goa Krishi Card receive priority DBT processing.',
@@ -594,6 +631,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Gujarat'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Agriculture, Farmers Welfare & Co-operation Dept., Gujarat',
+      status: 'Active',
+      referenceUrl: 'https://agri.gujarat.gov.in/',
       notes: [
         'Separate annual application windows open for Agriculture, Horticulture, Animal Husbandry, and Fisheries components.',
         'Beneficiary must hold a valid 8-A / 7-12 Gujarat land extract.',
@@ -638,6 +678,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Haryana'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.2,
+      department: 'Department of Agriculture & Farmers Welfare, Haryana',
+      status: 'Active',
+      referenceUrl: 'https://agriharyana.gov.in/',
       notes: [
         'Registration on Meri Fasal Mera Byora (fasal.haryana.gov.in) during the seasonal window is compulsory.',
         'Satellite and patwari field verification confirm non-paddy sowing before DBT payout.',
@@ -682,6 +725,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Himachal Pradesh'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
       farmingTypes: ['Organic', 'Mixed (Organic & Modern)', 'Traditional / Rainfed'],
+      department: 'Department of Agriculture (SPNF), Himachal Pradesh',
+      status: 'Active',
+      referenceUrl: 'https://www.myscheme.gov.in/',
       notes: [
         'Covers grain, vegetable, pulse, and apple/fruit orchard cultivators in Himachal Pradesh.',
         'Farmers receive Cetara / SPNF certification support for naturally grown produce.',
@@ -725,6 +771,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Jharkhand'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)'],
+      department: 'Dept. of Agriculture, Animal Husbandry & Co-operative, Jharkhand',
+      status: 'Active',
+      referenceUrl: 'https://www.jharkhand.gov.in/',
       notes: [
         'Applies one standard KCC crop loan account per farming family as per cut-off date criteria.',
         'Aadhaar biometric e-KYC at Pragya Kendra (CSC) is mandatory to release loan waiver settlement.',
@@ -769,6 +818,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Karnataka'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
       minLandAcres: 1.0,
+      department: 'Department of Agriculture (Raita Mitra), Government of Karnataka',
+      status: 'Active',
+      referenceUrl: 'https://fid.karnataka.gov.in/',
       notes: [
         'Karnataka FRUITS registration ID is required to apply across state agriculture schemes.',
         'Farm pond dimensions and subsidy slabs vary by holding size and taluk agro-climatic zone.',
@@ -812,6 +864,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Kerala'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Landless / Tenant'],
+      department: 'Dept. of Agriculture Development & Farmers’ Welfare, Kerala',
+      status: 'Active',
+      referenceUrl: 'https://www.kerala.gov.in/',
       notes: [
         'Implemented jointly by State Agriculture Department (Krishi Bhavans) and Local Self Government institutions.',
         'Landless collectives and Kudumbashree joint liability groups leasing fallow plots are also eligible.',
@@ -855,6 +910,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Madhya Pradesh'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Revenue & Farmer Welfare Department, Government of Madhya Pradesh',
+      status: 'Active',
+      referenceUrl: 'https://mpkrishi.mp.gov.in/',
       notes: [
         'Beneficiary must hold an active PM-KISAN registration and Samagra ID linked to Aadhaar.',
         'Patwari and Tehsil verification on SAARA MP portal keeps beneficiary records current.',
@@ -899,6 +957,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Maharashtra'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Department of Agriculture, Government of Maharashtra',
+      status: 'Active',
+      referenceUrl: 'https://krishi.maharashtra.gov.in/',
       notes: [
         'Active PM-KISAN beneficiaries in Maharashtra with updated land seeding and e-KYC are enrolled automatically.',
         'Farmers can also apply for MahaDBT agricultural machinery, drip, and seed subsidies via mahadbt.maharashtra.gov.in.',
@@ -942,6 +1003,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Manipur'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
+      department: 'Dept. of Agriculture & Dept. of Horticulture, Manipur',
+      status: 'Active',
+      referenceUrl: 'https://horticulture.mn.gov.in/',
       notes: [
         'Special cluster support operates for organic ginger, turmeric, pineapple, and indigenous Chakhao black rice.',
         'Applications are processed through District Agriculture & Horticulture offices.',
@@ -984,6 +1048,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Meghalaya'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Landless / Tenant'],
+      department: 'Department of Agriculture & Farmers Welfare, Meghalaya',
+      status: 'Active',
+      referenceUrl: 'https://megagriculture.gov.in/',
       notes: [
         'Farmers enroll through a village Producer Group (minimum 10 members) for collective FOCUS grants.',
         'FOCUS+ extends direct financial assistance to verified individual Producer Group member households.',
@@ -1027,6 +1094,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Mizoram'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Landless / Tenant'],
+      department: 'Government of Mizoram & Dept. of Agriculture',
+      status: 'Active',
+      referenceUrl: 'https://mizoram.gov.in/',
       notes: [
         'Support price procurement and agri-credit components coordinate through the Mizoram Department of Agriculture.',
         'Requires valid land pass / village council certification and project viability screening.',
@@ -1069,6 +1139,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Nagaland'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
+      department: 'Department of Agriculture, Government of Nagaland',
+      status: 'Active',
+      referenceUrl: 'https://nagaland.gov.in/',
       notes: [
         'Implemented through Village Development Boards, DAO offices, and cluster FPOs.',
         'Covers settled terrace paddy, maize, pulses, oilseeds, and organic spice clusters.',
@@ -1111,6 +1184,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Odisha'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Landless / Tenant'],
+      department: 'Dept. of Agriculture & Farmers’ Empowerment, Government of Odisha',
+      status: 'Active',
+      referenceUrl: 'https://krushak.odisha.gov.in/',
       notes: [
         'Small & marginal landholders receive cultivation assistance; landless households receive livelihood unit assistance.',
         'Aadhaar e-KYC on cmkisan.odisha.gov.in is mandatory for DBT release.',
@@ -1155,6 +1231,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Punjab'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.25,
+      department: 'Department of Agriculture & Farmers’ Welfare, Government of Punjab',
+      status: 'Active',
+      referenceUrl: 'https://agrimachinerypb.com/',
       notes: [
         'Machinery subsidy applications open annually before Kharif/Rabi via agrimachinerypb.com / agri.punjab.gov.in.',
         'Direct Seeded Rice (DSR) requires field portal registration and physical/satellite verification.',
@@ -1199,6 +1278,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Rajasthan'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.75,
+      department: 'Department of Agriculture & Horticulture, Government of Rajasthan',
+      status: 'Active',
+      referenceUrl: 'https://agriculture.rajasthan.gov.in/',
       notes: [
         'Applications require Rajasthan SSO ID and Jan Aadhaar Card.',
         'Minimum land criteria vary by component (e.g., 0.3–1.5 hectares for Khet Talai or Tarbandi).',
@@ -1243,6 +1325,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Sikkim'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
       farmingTypes: ['Organic', 'Traditional / Rainfed', 'Mixed (Organic & Modern)'],
+      department: 'Agriculture Department, Government of Sikkim',
+      status: 'Active',
+      referenceUrl: 'https://www.sikkim.gov.in/',
       notes: [
         'Covers both subsistence and commercial organic produce certified through Sikkim State Organic Certification Agency (SSOCA).',
         'Verification is carried out at GPU/Block agriculture centres during harvest seasons.',
@@ -1286,6 +1371,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Tamil Nadu'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Landless / Tenant'],
+      department: 'Department of Agriculture & Farmers Welfare, Tamil Nadu',
+      status: 'Active',
+      referenceUrl: 'https://tnhorticulture.tn.gov.in/',
       notes: [
         'Small & marginal farmers qualify for up to 100% state-topped micro-irrigation support.',
         'Beneficiary registration via Uzhavan App or Village Agricultural Extension Centres simplifies seasonal claims.',
@@ -1330,6 +1418,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Telangana'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Department of Agriculture & Co-operation, Telangana',
+      status: 'Active',
+      referenceUrl: 'https://agri.telangana.gov.in/',
       notes: [
         'Applies strictly to cultivable agricultural land verified by revenue and Mandal Agriculture Officers.',
         'Landless agricultural labourer families are covered separately under Telangana’s Indiramma Athmeeya Bharosa initiative.',
@@ -1374,6 +1465,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Tripura'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)'],
       minLandAcres: 0.1,
+      department: 'Department of Agriculture & Farmers’ Welfare, Tripura',
+      status: 'Active',
+      referenceUrl: 'https://tripura.gov.in/',
       notes: [
         'Farmers apply through District/Sub-Divisional Agriculture Sector offices and state DBT lists.',
         'Covers both individual cultivators and registered Farmer Producer Groups.',
@@ -1417,6 +1511,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
       states: ['Uttar Pradesh'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Large (> 10 ha)'],
       minLandAcres: 0.1,
+      department: 'Department of Agriculture, Government of Uttar Pradesh',
+      status: 'Active',
+      referenceUrl: 'https://agridarshan.up.gov.in/',
       notes: [
         'Requires UP Agriculture Farmer Registration ID (Kisan Panjikaran) generated on agriculture.up.gov.in.',
         'Implements and solar pump bookings operate via online token generation / e-lottery windows.',
@@ -1460,6 +1557,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['Uttarakhand'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)'],
+      department: 'Department of Agriculture, Government of Uttarakhand',
+      status: 'Active',
+      referenceUrl: 'https://uk.gov.in/',
       notes: [
         'Special priority and higher subsidy slabs apply to hill districts and women Self-Help Groups.',
         'Millet procurement operates through cooperative societies in notified mountain blocks.',
@@ -1503,6 +1603,9 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     eligibilityRules: {
       states: ['West Bengal'],
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Landless / Tenant'],
+      department: 'Department of Agriculture, Government of West Bengal',
+      status: 'Active',
+      referenceUrl: 'https://wb.gov.in/',
       notes: [
         'Recorded Bargadars (sharecroppers) with valid Bargadar Certificate qualify alongside landowner farmers.',
         'Beneficiary status is trackable directly by Voter ID (EPIC) or Aadhaar on krishakbandhu.wb.gov.in.',
@@ -1524,6 +1627,7 @@ export const INITIAL_SCHEMES: SeedScheme[] = [
     lastVerifiedDate: '2026-10-15',
     isPopular: false,
   },
+  ...EXTRA_SCHEMES,
 ];
 
 export const INITIAL_AGRICULTURE_ITEMS: SeedAgricultureItem[] = [

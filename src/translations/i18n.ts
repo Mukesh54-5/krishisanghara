@@ -199,6 +199,7 @@ export function tEnum(
     | 'irrigationTypes'
     | 'genders'
     | 'schemeCategories'
+    | 'schemeStatuses'
     | 'agriCategories',
   value?: string | null
 ): string {
