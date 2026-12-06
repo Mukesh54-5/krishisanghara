@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "স্কিমগী নোতিফিকেসনশিং",
     "bellAriaUnread": "স্কিমগী নোতিফিকেসনশিং ({{count}} পারুদবা)",
-    "panelTitle": "স্কিমগী নোতিফিকেসনশিং",
+    "panelTitle": "নোতিফিকেসনশিং",
     "closePanelAria": "নোতিফিকেসন পেনেল থিংবা",
     "markAllRead": "পুম্নমক পারে হায়না মার্ক তৌবা",
     "clearAll": "পুম্নমক শেংদোকপা",

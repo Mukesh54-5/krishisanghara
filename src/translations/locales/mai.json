@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "योजना सूचना सभ",
     "bellAriaUnread": "योजना सूचना सभ ({{count}} अपठित)",
-    "panelTitle": "योजना सूचना सभ",
+    "panelTitle": "सूचना सभ",
     "closePanelAria": "सूचना पैनल बंद करू",
     "markAllRead": "सबकेँ पढ़ल चिह्नित करू",
     "clearAll": "सब साफ करू",

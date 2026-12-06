@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "প্রকল্প বিজ্ঞপ্তি",
     "bellAriaUnread": "প্রকল্প বিজ্ঞপ্তি ({{count}}টি অপঠিত)",
-    "panelTitle": "প্রকল্প বিজ্ঞপ্তি",
+    "panelTitle": "বিজ্ঞপ্তি",
     "closePanelAria": "বিজ্ঞপ্তি প্যানেল বন্ধ করুন",
     "markAllRead": "সবগুলো পঠিত হিসেবে চিহ্নিত করুন",
     "clearAll": "সব মুছুন",

@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "ଯୋଜନା ବିଜ୍ଞପ୍ତି",
     "bellAriaUnread": "ଯୋଜନା ବିଜ୍ଞପ୍ତି ({{count}} ଅପଠିତ)",
-    "panelTitle": "ଯୋଜନା ବିଜ୍ଞପ୍ତି",
+    "panelTitle": "ବିଜ୍ଞପ୍ତି",
     "closePanelAria": "ବିଜ୍ଞପ୍ତି ପ୍ୟାନେଲ୍ ବନ୍ଦ କରନ୍ତୁ",
     "markAllRead": "ସବୁକୁ ପଠିତ ଭାବେ ଚିହ୍ନିତ କରନ୍ତୁ",
     "clearAll": "ସବୁ ସଫା କରନ୍ତୁ",

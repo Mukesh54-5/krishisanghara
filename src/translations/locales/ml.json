@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "പദ്ധതി അറിയിപ്പുകൾ",
     "bellAriaUnread": "പദ്ധതി അറിയിപ്പുകൾ ({{count}} വായിക്കാത്തവ)",
-    "panelTitle": "പദ്ധതി അറിയിപ്പുകൾ",
+    "panelTitle": "അറിയിപ്പുകൾ",
     "closePanelAria": "അറിയിപ്പ് പാനൽ അടയ്ക്കുക",
     "markAllRead": "എല്ലാം വായിച്ചതായി അടയാളപ്പെടുത്തുക",
     "clearAll": "എല്ലാം മായ്ക്കുക",

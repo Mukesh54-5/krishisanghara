@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "योजना खबरको",
     "bellAriaUnread": "योजना खबरको ({{count}} बाङ पाड़हाव)",
-    "panelTitle": "योजना खबरको",
+    "panelTitle": "खबरको",
     "closePanelAria": "खबर पैनल बोंद में",
     "markAllRead": "जोतो पाड़हाव चिन्हा एमाम में",
     "clearAll": "जोतो साफा में",

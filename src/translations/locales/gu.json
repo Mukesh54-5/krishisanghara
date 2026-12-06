@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "યોજના સૂચનાઓ",
     "bellAriaUnread": "યોજના સૂચનાઓ ({{count}} ન વાંચેલી)",
-    "panelTitle": "યોજના સૂચનાઓ",
+    "panelTitle": "સૂચનાઓ",
     "closePanelAria": "સૂચના પેનલ બંધ કરો",
     "markAllRead": "બધી વાંચેલી તરીકે ચિહ્નિત કરો",
     "clearAll": "બધું સાફ કરો",

@@ -7,7 +7,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import type { ViteDevServer } from 'vite';
 import { db } from './src/db/index.ts';
 import {
@@ -64,8 +64,6 @@ import {
   hasWrongIndianScript,
   isExemptDynamicSourceText,
   isValidDynamicTranslation,
-  localizeApmcInText,
-  localizePmKisanInText,
   localizePortalTermsInText,
   NON_ENGLISH_SCRIPT_RE,
   normalizePortalLangCode,

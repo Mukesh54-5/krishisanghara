@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "येवजण अधिसूचना",
     "bellAriaUnread": "येवजण अधिसूचना ({{count}} वाचूंक नाशिल्ल्यो)",
-    "panelTitle": "येवजण अधिसूचना",
+    "panelTitle": "अधिसूचना",
     "closePanelAria": "अधिसूचना पॅनेल बंद करात",
     "markAllRead": "सगळ्यो वाचिल्ल्यो म्हूण खूण करात",
     "clearAll": "सगळें पुसून उडयात",

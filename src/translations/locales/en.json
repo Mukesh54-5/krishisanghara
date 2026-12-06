@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "Scheme notifications",
     "bellAriaUnread": "Scheme notifications ({{count}} unread)",
-    "panelTitle": "Scheme Notifications",
+    "panelTitle": "Notifications",
     "closePanelAria": "Close notifications panel",
     "markAllRead": "Mark all read",
     "clearAll": "Clear All",

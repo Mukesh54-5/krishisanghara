@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "योजना सूचना",
     "bellAriaUnread": "योजना सूचना ({{count}} न वाचलेल्या)",
-    "panelTitle": "योजना सूचना",
+    "panelTitle": "सूचना",
     "closePanelAria": "सूचना पॅनेल बंद करा",
     "markAllRead": "सर्व वाचलेले म्हणून चिन्हांकित करा",
     "clearAll": "सर्व साफ करा",

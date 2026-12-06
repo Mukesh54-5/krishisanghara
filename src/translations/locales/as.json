@@ -489,7 +489,7 @@
   "notifications": {
     "bellAria": "আঁচনিৰ জাননী",
     "bellAriaUnread": "আঁচনিৰ জাননী ({{count}}টা অপঠিত)",
-    "panelTitle": "আঁচনিৰ জাননীসমূহ",
+    "panelTitle": "জাননীসমূহ",
     "closePanelAria": "জাননী পেনেল বন্ধ কৰক",
     "markAllRead": "সকলো পঢ়া বুলি চিহ্নিত কৰক",
     "clearAll": "সকলো মচক",
