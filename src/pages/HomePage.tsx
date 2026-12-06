@@ -45,7 +45,7 @@ export const HomePage: React.FC = () => {
       icon: Cpu,
       title: t('services.techTitle'),
       desc: t('services.techDesc'),
-      to: '/agriculture/technology',
+      to: '/technologies',
     },
     {
       icon: Bot,

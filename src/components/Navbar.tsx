@@ -22,6 +22,7 @@ import {
   ensureLanguageLoaded,
   getNormalizedLang,
   preloadAllLocaleBundles,
+  tEnum,
 } from '../translations/i18n';
 import { useDynamicTranslation } from '../context/DynamicTranslationContext';
 import { SUPPORTED_LANGUAGES, getLanguageMeta } from '../translations/languages';
@@ -98,10 +99,12 @@ export const Navbar: React.FC = () => {
   ];
 
   const techItems: DropdownItem[] = [
-    { label: t('nav.modernFarming'), to: '/agriculture/technology' },
-    { label: t('nav.irrigationTech'), to: '/agriculture/technology?focus=irrigation' },
-    { label: t('nav.agriMachinery'), to: '/agriculture/technology?focus=machinery' },
-    { label: t('nav.foreignAgTech'), to: '/agriculture/technology?focus=foreign' },
+    { label: t('nav.modernFarming'), to: '/technologies' },
+    { label: t('nav.irrigationTech'), to: '/technologies/irrigation' },
+    { label: tEnum(t, 'agriCategories', 'Protected Cultivation'), to: '/technologies/protected' },
+    { label: t('nav.agriMachinery'), to: '/technologies/machinery' },
+    { label: tEnum(t, 'agriCategories', 'Precision & Digital Agriculture'), to: '/technologies/precision' },
+    { label: t('nav.foreignAgTech'), to: '/technologies/foreign' },
   ];
 
   const renderSingleColumnLangMenu = (alignClass = 'end-0') => (
@@ -264,7 +267,7 @@ export const Navbar: React.FC = () => {
             </Link>
             {renderDesktopDropdown('schemes', t('nav.schemes'), schemeItems, '/schemes')}
             {renderDesktopDropdown('farming', t('nav.farmingInfo'), farmingItems, '/agriculture')}
-            {renderDesktopDropdown('tech', t('nav.technologies'), techItems)}
+            {renderDesktopDropdown('tech', t('nav.technologies'), techItems, '/technologies')}
 
             <Link
               to="/agri-map"

@@ -16,6 +16,7 @@ import { SchemesPage } from './pages/SchemesPage';
 import { SchemeDetailPage } from './pages/SchemeDetailPage';
 import { EligibilityPage } from './pages/EligibilityPage';
 import { AgriculturePage } from './pages/AgriculturePage';
+import { TechnologiesPage } from './pages/TechnologiesPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -126,6 +127,22 @@ export default function App() {
             element={
               <MainLayout>
                 <AgriculturePage />
+              </MainLayout>
+            }
+          />
+          <Route
+            path="/technologies"
+            element={
+              <MainLayout>
+                <TechnologiesPage />
+              </MainLayout>
+            }
+          />
+          <Route
+            path="/technologies/:category"
+            element={
+              <MainLayout>
+                <TechnologiesPage />
               </MainLayout>
             }
           />

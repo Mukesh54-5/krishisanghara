@@ -4719,17 +4719,24 @@ const SITE_PAGES_CATALOG = [
     keywords: 'inorganic fertilizer urea dap ssp mop potash micronutrients zinc boron sulphur inm safe handling',
   },
   {
-    title: 'Modern & Foreign AgTech (16 Technologies)',
-    description: 'Drip & sprinkler irrigation, solar pumps, polyhouse, hydroponics, drones, combine harvesters, precision IoT, and global foreign farm tech.',
-    path: '/agriculture/technology',
-    category: 'Agriculture Knowledge',
-    keywords: 'technology modern foreign agtech drip sprinkler solar pump polyhouse hydroponics drone machinery precision gps',
+    title: 'Modern & Smart Agricultural Technologies (116 Guides)',
+    description: 'Drip & sprinkler irrigation, solar pumps, polyhouse, hydroponics, drones, AI, IoT sensors, robotics, precision farming, and automation.',
+    path: '/technologies',
+    category: 'Agricultural Technologies',
+    keywords: 'technology modern smart farming ai iot drip sprinkler solar pump polyhouse hydroponics drone robotics automation machinery precision gps',
+  },
+  {
+    title: 'Precision & Digital Agriculture (AI, IoT & Drones)',
+    description: 'Kisan drones, IoT soil sensors, RTK-GPS autosteer, AI leaf diagnostics, NDVI satellite scouting, and variable rate automation.',
+    path: '/technologies/precision',
+    category: 'Agricultural Technologies',
+    keywords: 'precision digital smart farming ai iot sensors drone uav rtk gps ndvi satellite automation',
   },
   {
     title: 'Foreign & Global AgTech Focus',
-    description: 'International precision agriculture, Israeli drip automation, Dutch greenhouses, Japanese transplanters, and global smart farming.',
-    path: '/agriculture/technology?focus=foreign',
-    category: 'Agriculture Knowledge',
+    description: 'International precision agriculture, Israeli drip automation, Dutch greenhouses, Japanese transplanters, and global robotics.',
+    path: '/technologies/foreign',
+    category: 'Agricultural Technologies',
     keywords: 'foreign global international israel dutch japan agtech automation precision robotics',
   },
   {
@@ -6577,15 +6584,17 @@ app.post('/api/chatbot/message', optionalAuth, async (req: AuthRequest, res) => 
 
     const topMatched = scoredAgri.slice(0, 12).map((s) => s.item);
 
-    const agriContext = `SECTIONS (${allAgri.length} total guides): /agriculture/crop, /agriculture/soil, /agriculture/animal, /agriculture/organic, /agriculture/inorganic, /agriculture/technology
-MOST RELEVANT AGRICULTURE GUIDES:
+    const agriContext = `FARMING INFORMATION SECTIONS: /agriculture/crop, /agriculture/soil, /agriculture/animal, /agriculture/organic, /agriculture/inorganic
+TECHNOLOGIES SECTION (${allAgri.length} total guides across Farming Info & Technologies): /technologies, /technologies/irrigation, /technologies/protected, /technologies/machinery, /technologies/precision, /technologies/foreign
+MOST RELEVANT AGRICULTURE & TECHNOLOGY GUIDES:
 ${topMatched
   .map((a) => {
     const detailPairs = Object.entries(a.details || {})
       .slice(0, 4)
       .map(([k, v]) => `${k}: ${v}`)
       .join(' | ');
-    return `- [${a.section.toUpperCase()} | /agriculture/${a.section}] ${a.title}: ${a.summary} (${detailPairs})`;
+    const itemPath = a.section === 'technology' ? '/technologies' : `/agriculture/${a.section}`;
+    return `- [${a.section.toUpperCase()} | ${itemPath}] ${a.title}: ${a.summary} (${detailPairs})`;
   })
   .join('\n')}`;
 
@@ -6630,14 +6639,14 @@ The currently selected website language is ${langLabel}.
       lang !== 'en'
         ? `ALWAYS write "PM-KISAN" strictly in ${langLabel} as "${localizedPmKisan}" (NEVER write English "PM-KISAN" or "(PM-KISAN)"). ALWAYS write "APMC" and "Agricultural Produce Market Committee" strictly in ${langLabel} as "${localizedApmc}" (NEVER write English "APMC" or "(APMC)"). Keep ONLY other widely recognized official scheme acronyms (PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs (such as pmkisan.gov.in) when helpful, explaining everything clearly in ${langLabel}.`
         : 'Keep official scheme acronyms (such as PM-KISAN, APMC, PMFBY, KCC, PM-KUSUM, PMKSY, e-NAM, KVK, CSC), essential scientific abbreviations (NPK, pH, UV, GPS), and official .gov.in portal URLs when helpful.'
-    } NEVER write raw ASCII internal route paths (like /dashboard, /schemes, /eligibility, or /agriculture/technology) inside the "reply" prose — refer to pages strictly in ${langLabel} and put ASCII routes ONLY inside "links[].path".
+    } NEVER write raw ASCII internal route paths (like /dashboard, /schemes, /eligibility, or /technologies) inside the "reply" prose — refer to pages strictly in ${langLabel} and put ASCII routes ONLY inside "links[].path".
 5. NEVER respond in a different or unrelated language, and NEVER mix multiple Indian languages or scripts together (for example, NEVER put Kannada words inside Hindi, or Hindi words inside Kannada), even if previous conversation turns or the farmer's message contain words from another language.
 
 STRICT GROUNDING RULES:
 1. Rely ONLY on the KRISHI SANGRAH KNOWLEDGE BASE below for government scheme benefits, eligibility, documents, official portal links, platform features, and crop/soil/animal/tech specifications.
 2. NEVER invent scheme amounts, deadlines, subsidy percentages, or portal URLs not present in the knowledge base.
 3. If asked about something NOT covered by the KRISHI SANGRAH knowledge base, state clearly in ${langLabel} that it is not in verified records and direct the farmer to official portals (myscheme.gov.in, pmkisan.gov.in, pmfby.gov.in, agricoop.gov.in) or their nearest Krishi Vigyan Kendra / CSC.
-4. When relevant, mention which KRISHI SANGRAH section or tool to visit (in ${langLabel}) and include 1 to 4 exact matching internal routes in the "links" array (using ONLY routes from the knowledge base such as "/", "/schemes", "/schemes/<slug>", "/eligibility", "/dashboard", "/agriculture/crop", "/agriculture/soil", "/agriculture/animal", "/agriculture/organic", "/agriculture/inorganic", "/agriculture/technology", "/agriculture/technology?focus=foreign", "/agri-map", "/about", "/contact").
+4. When relevant, mention which KRISHI SANGRAH section or tool to visit (in ${langLabel}) and include 1 to 4 exact matching internal routes in the "links" array (using ONLY routes from the knowledge base such as "/", "/schemes", "/schemes/<slug>", "/eligibility", "/dashboard", "/agriculture/crop", "/agriculture/soil", "/agriculture/animal", "/agriculture/organic", "/agriculture/inorganic", "/technologies", "/technologies/irrigation", "/technologies/protected", "/technologies/machinery", "/technologies/precision", "/technologies/foreign", "/agri-map", "/about", "/contact").
 5. Always remind farmers when discussing eligibility that final eligibility is determined by the concerned government department.
 
 ${profileContext}
@@ -6724,7 +6733,8 @@ ${agriContext}`;
           .slice(0, 2)
           .map(([k, v]) => `${k}: ${clipText(String(v), 70)}`)
           .join(' | ');
-        return `- [${a.section.toUpperCase()} /agriculture/${a.section}] ${a.title}: ${clipText(a.summary, 140)}${detailPairs ? ` (${detailPairs})` : ''}`;
+        const itemPath = a.section === 'technology' ? '/technologies' : `/agriculture/${a.section}`;
+        return `- [${a.section.toUpperCase()} ${itemPath}] ${a.title}: ${clipText(a.summary, 140)}${detailPairs ? ` (${detailPairs})` : ''}`;
       })
       .join('\n');
 
@@ -6832,10 +6842,12 @@ Return ONLY valid JSON:
       '/agriculture/animal',
       '/agriculture/organic',
       '/agriculture/inorganic',
-      '/agriculture/technology',
-      '/agriculture/technology?focus=irrigation',
-      '/agriculture/technology?focus=machinery',
-      '/agriculture/technology?focus=foreign',
+      '/technologies',
+      '/technologies/irrigation',
+      '/technologies/protected',
+      '/technologies/machinery',
+      '/technologies/precision',
+      '/technologies/foreign',
       ...allSchemes.map((s) => `/schemes/${s.slug}`),
     ]);
 

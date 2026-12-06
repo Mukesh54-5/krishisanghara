@@ -124,7 +124,7 @@ export const SchemesPage: React.FC = () => {
 
   const handleStateChange = (nextState: string) => {
     setStateFilter(nextState);
-    if (nextState !== 'All' && nextState !== 'All India' && level === 'Central') {
+    if (nextState !== 'All' && level === 'Central') {
       setLevel('All');
     }
   };
@@ -233,7 +233,6 @@ export const SchemesPage: React.FC = () => {
             className="w-full min-w-0 px-3 py-2 text-sm border border-[#E5E7EB] rounded bg-white focus:outline-none focus:border-[#17613A]"
           >
             <option value="All">{t('schemes.allStates')}</option>
-            <option value="All India">{t('schemes.allIndiaCentral')}</option>
             {INDIAN_STATES.map((st) => (
               <option key={st} value={st}>
                 {tEnum(t, 'states', st)}

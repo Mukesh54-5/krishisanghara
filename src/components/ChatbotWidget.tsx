@@ -1441,11 +1441,17 @@ export const ChatbotWidget: React.FC<{ embedded?: boolean }> = ({ embedded = fal
                           </div>
                           <button
                             type="button"
-                            onClick={() => navigateToPath(`/agriculture/${a.section}`)}
+                            onClick={() =>
+                              navigateToPath(
+                                a.section === 'technology' ? '/technologies' : `/agriculture/${a.section}`
+                              )
+                            }
                             className="text-start min-w-0 flex-1"
                           >
                             <div className="text-[10px] font-bold text-[#F47721] uppercase">
-                              {t(`agriculture.sections.${a.section}.label`, { defaultValue: a.section })}
+                              {a.section === 'technology'
+                                ? t('nav.technologies')
+                                : t(`agriculture.sections.${a.section}.label`, { defaultValue: a.section })}
                             </div>
                             <div className="text-xs font-bold text-[#17613A] hover:underline truncate">
                               <TranslatedText text={a.title} />

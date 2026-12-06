@@ -91,7 +91,7 @@ export const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
-                <Link to="/agriculture/technology" className="hover:text-[#F47721] transition-colors">
+                <Link to="/technologies" className="hover:text-[#F47721] transition-colors">
                   {t('nav.technologies')}
                 </Link>
               </li>

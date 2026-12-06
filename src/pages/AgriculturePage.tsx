@@ -1,27 +1,22 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Sprout, Layers, PawPrint, Leaf, FlaskConical, Cpu, Search } from 'lucide-react';
-import {
-  useDynamicTranslation,
-  useObserveTranslate,
-} from '../context/DynamicTranslationContext';
+import { Sprout, Layers, PawPrint, Leaf, FlaskConical, Search } from 'lucide-react';
+import { useDynamicTranslation } from '../context/DynamicTranslationContext';
 import { fetchAgricultureItems } from '../services/api';
 import { tEnum } from '../translations/i18n';
-import { balanceDetailColumns } from '../utils/agricultureDetailsLayout';
-import { AgricultureImage } from '../components/AgricultureImage';
+import { AgricultureCard } from '../components/AgricultureCard';
 import type { AgricultureItem } from '../types';
 
-const SECTIONS = [
+export const FARMING_SECTIONS = [
   { key: 'crop', icon: Sprout },
   { key: 'soil', icon: Layers },
   { key: 'animal', icon: PawPrint },
   { key: 'organic', icon: Leaf },
   { key: 'inorganic', icon: FlaskConical },
-  { key: 'technology', icon: Cpu },
-];
+] as const;
 
-const SECTION_CATEGORIES: Record<string, string[]> = {
+export const FARMING_SECTION_CATEGORIES: Record<string, string[]> = {
   crop: [
     'All',
     'Cereals & Millets',
@@ -58,95 +53,14 @@ const SECTION_CATEGORIES: Record<string, string[]> = {
     'Secondary & Micronutrients',
     'INM & Safe Stewardship',
   ],
-  technology: [
-    'All',
-    'Irrigation Technologies',
-    'Protected Cultivation',
-    'Agricultural Machinery',
-    'Precision & Digital Agriculture',
-    'Foreign & Global AgTech',
-  ],
 };
 
-const AgricultureCard: React.FC<{
-  item: AgricultureItem;
-  FallbackIcon: React.ComponentType<{ className?: string }>;
-}> = ({ item, FallbackIcon }) => {
-  const cardRef = useRef<HTMLElement | null>(null);
-  const { left, right } = useMemo(() => balanceDetailColumns(item.details), [item.details]);
-
-  const textsToTranslate = useMemo(() => {
-    const detailTokens: string[] = [];
-    for (const [k, v] of Object.entries(item.details || {})) {
-      detailTokens.push(k, v);
-    }
-    return [item.title, item.subtitle, item.summary, ...detailTokens, ...(item.highlights || [])];
-  }, [item]);
-
-  const tr = useObserveTranslate(cardRef, textsToTranslate);
-
-  return (
-    <article
-      ref={cardRef}
-      className="min-w-0 h-full bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 flex flex-col justify-between gap-4 hover:border-[#207747]/60 transition-colors"
-    >
-      <div className="flex-1 flex flex-col gap-4 min-w-0">
-        {/* Top Row: Padded Square Photo beside Title & Summary */}
-        <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5">
-          <div className="w-full max-w-[260px] mx-auto sm:mx-0 sm:w-40 md:w-44 aspect-square shrink-0 bg-[#F5F8F5] border border-[#E5E7EB] rounded-lg overflow-hidden">
-            <AgricultureImage
-              src={item.imageUrl}
-              section={item.section}
-              alt={tr(item.title)}
-              FallbackIcon={FallbackIcon}
-              fallbackTitle={tr(item.title)}
-              className="w-full h-full object-cover"
-            />
-          </div>
-
-          <div className="min-w-0 flex-1 flex flex-col">
-            <p className="text-xs font-semibold text-[#F47721]">
-              {tr(item.subtitle)}
-            </p>
-            <h2 className="mt-1 text-lg sm:text-xl font-bold text-[#17613A] leading-snug">
-              {tr(item.title)}
-            </h2>
-            <p className="mt-2.5 text-sm text-[#303030] leading-relaxed">
-              {tr(item.summary)}
-            </p>
-          </div>
-        </div>
-
-        {/* Balanced 2-Column Technical Specs (independent columns prevent empty row gaps) */}
-        <dl className="pt-4 border-t border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 items-start text-xs sm:text-sm">
-          <div className="space-y-2.5">
-            {left.map(([k, v]) => (
-              <div key={k} className="leading-relaxed">
-                <dt className="font-semibold text-[#17613A] inline">{tr(k)}: </dt>
-                <dd className="text-[#303030] inline">{tr(v)}</dd>
-              </div>
-            ))}
-          </div>
-          {right.length > 0 && (
-            <div className="space-y-2.5">
-              {right.map(([k, v]) => (
-                <div key={k} className="leading-relaxed">
-                  <dt className="font-semibold text-[#17613A] inline">{tr(k)}: </dt>
-                  <dd className="text-[#303030] inline">{tr(v)}</dd>
-                </div>
-              ))}
-            </div>
-          )}
-        </dl>
-      </div>
-
-      {item.highlights && item.highlights.length > 0 && (
-        <div className="pt-4 border-t border-[#E5E7EB] text-xs font-medium text-[#207747] leading-relaxed">
-          {item.highlights.map((h) => tr(h)).join(' · ')}
-        </div>
-      )}
-    </article>
-  );
+const LEGACY_TECH_FOCUS_TO_PATH: Record<string, string> = {
+  irrigation: '/technologies/irrigation',
+  protected: '/technologies/protected',
+  machinery: '/technologies/machinery',
+  precision: '/technologies/precision',
+  foreign: '/technologies/foreign',
 };
 
 export const AgriculturePage: React.FC = () => {
@@ -155,8 +69,10 @@ export const AgriculturePage: React.FC = () => {
   const { section = 'crop' } = useParams<{ section: string }>();
   const [searchParams] = useSearchParams();
   const focus = searchParams.get('focus');
-  const activeMeta = SECTIONS.find((s) => s.key === section) || SECTIONS[0];
-  const categories = SECTION_CATEGORIES[activeMeta.key] || ['All'];
+
+  const isLegacyTechRoute = section === 'technology';
+  const activeMeta = FARMING_SECTIONS.find((s) => s.key === section) || FARMING_SECTIONS[0];
+  const categories = FARMING_SECTION_CATEGORIES[activeMeta.key] || ['All'];
   const ActiveIcon = activeMeta.icon;
 
   const activeLabel = t(`agriculture.sections.${activeMeta.key}.label`);
@@ -170,17 +86,10 @@ export const AgriculturePage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
+    if (isLegacyTechRoute) return;
     let active = true;
     setLoading(true);
-    if (activeMeta.key === 'technology' && focus === 'irrigation') {
-      setSelectedCategory('Irrigation Technologies');
-    } else if (activeMeta.key === 'technology' && focus === 'machinery') {
-      setSelectedCategory('Agricultural Machinery');
-    } else if (activeMeta.key === 'technology' && focus === 'foreign') {
-      setSelectedCategory('Foreign & Global AgTech');
-    } else {
-      setSelectedCategory('All');
-    }
+    setSelectedCategory('All');
     setSearchQuery('');
     fetchAgricultureItems(activeMeta.key)
       .then((rows) => {
@@ -193,7 +102,7 @@ export const AgriculturePage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [activeMeta.key, focus]);
+  }, [activeMeta.key, isLegacyTechRoute]);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -214,7 +123,7 @@ export const AgriculturePage: React.FC = () => {
 
   // Bulk-prefetch all detail keys + top visible items in parallel so cards update simultaneously
   useEffect(() => {
-    if (currentLang === 'en' || filteredItems.length === 0) return;
+    if (isLegacyTechRoute || currentLang === 'en' || filteredItems.length === 0) return;
     const allDetailKeys = new Set<string>();
     for (const item of items) {
       for (const k of Object.keys(item.details || {})) {
@@ -226,7 +135,12 @@ export const AgriculturePage: React.FC = () => {
       return [item.title, item.subtitle, item.summary, ...detailVals, ...(item.highlights || [])];
     });
     requestTranslation([...allDetailKeys, ...visibleBatch]);
-  }, [currentLang, items, filteredItems, requestTranslation]);
+  }, [currentLang, items, filteredItems, requestTranslation, isLegacyTechRoute]);
+
+  if (isLegacyTechRoute) {
+    const redirectTarget = (focus && LEGACY_TECH_FOCUS_TO_PATH[focus]) || '/technologies';
+    return <Navigate to={redirectTarget} replace />;
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-8 flex flex-col gap-6">
@@ -239,9 +153,9 @@ export const AgriculturePage: React.FC = () => {
         </p>
       </div>
 
-      {/* Section Tabs */}
+      {/* Farming Information Section Tabs (Strictly Crops, Soil, Animals, Organic, Inorganic) */}
       <div className="flex flex-wrap gap-2.5 border-b border-[#E5E7EB] pb-6">
-        {SECTIONS.map((s) => {
+        {FARMING_SECTIONS.map((s) => {
           const Icon = s.icon;
           const isCurrent = s.key === activeMeta.key;
           return (
@@ -261,7 +175,7 @@ export const AgriculturePage: React.FC = () => {
         })}
       </div>
 
-      {/* Category Filters & Search (available on all 6 sections) */}
+      {/* Category Filters & Search (independent per Farming Information section) */}
       <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-6 flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="relative flex-1 min-w-0 max-w-md">

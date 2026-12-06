@@ -47,7 +47,7 @@ const SLIDES: SlideItem[] = [
     primaryLabelKey: 'hero.exploreFarming',
     primaryTo: '/agriculture/crop',
     secondaryLabelKey: 'nav.technologies',
-    secondaryTo: '/agriculture/technology',
+    secondaryTo: '/technologies',
   },
   {
     id: 3,
