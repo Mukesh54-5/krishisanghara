@@ -1,12 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, Eye, EyeOff, X } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TranslatedText } from '../context/DynamicTranslationContext';
-
-const REGISTRATION_SUCCESS_MESSAGE =
-  'Registration Successful! Please check your email to verify your account before logging in.';
 
 function getSafeRedirect(raw: string | null): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
@@ -17,7 +14,7 @@ function getSafeRedirect(raw: string | null): string {
 
 export const RegisterPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user, loading, registerWithEmail, loginWithGoogle } = useAuth();
+  const { user, loading, registerWithEmail, loginWithGoogle, resendVerification } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -31,52 +28,10 @@ export const RegisterPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [showSuccessPopup, setShowSuccessPopup] = useState(false);
-  const [popupAnimatedOpen, setPopupAnimatedOpen] = useState(false);
+  const [verificationMsg, setVerificationMsg] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const autoDismissTimerRef = useRef<number | null>(null);
-  const unmountTimerRef = useRef<number | null>(null);
-
-  const clearPopupTimers = () => {
-    if (autoDismissTimerRef.current !== null) {
-      window.clearTimeout(autoDismissTimerRef.current);
-      autoDismissTimerRef.current = null;
-    }
-    if (unmountTimerRef.current !== null) {
-      window.clearTimeout(unmountTimerRef.current);
-      unmountTimerRef.current = null;
-    }
-  };
-
-  const dismissSuccessPopup = () => {
-    clearPopupTimers();
-    setPopupAnimatedOpen(false);
-    unmountTimerRef.current = window.setTimeout(() => {
-      setShowSuccessPopup(false);
-    }, 300);
-  };
-
-  const triggerSuccessPopup = () => {
-    clearPopupTimers();
-    setShowSuccessPopup(true);
-    setPopupAnimatedOpen(false);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        setPopupAnimatedOpen(true);
-      });
-    });
-    autoDismissTimerRef.current = window.setTimeout(() => {
-      dismissSuccessPopup();
-    }, 4000);
-  };
-
-  useEffect(() => {
-    return () => {
-      clearPopupTimers();
-    };
-  }, []);
 
   useEffect(() => {
     if (!loading && user) {
@@ -87,6 +42,7 @@ export const RegisterPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setVerificationMsg(null);
 
     if (fullName.trim().length < 2) {
       setError(t('auth.nameLengthError'));
@@ -116,7 +72,7 @@ export const RegisterPage: React.FC = () => {
         confirmPassword,
       });
       if (res.needsEmailVerification) {
-        triggerSuccessPopup();
+        setVerificationMsg(res.message || t('auth.verificationDefault'));
       } else {
         navigate(redirectTarget, { replace: true });
       }
@@ -127,8 +83,23 @@ export const RegisterPage: React.FC = () => {
     }
   };
 
+  const handleResendVerification = async () => {
+    if (!email.trim()) return;
+    setResendingVerification(true);
+    setError(null);
+    try {
+      const msg = await resendVerification(email.trim());
+      setVerificationMsg(msg);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('auth.resendFailed'));
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const handleGoogleSignUp = async () => {
     setError(null);
+    setVerificationMsg(null);
     setSubmitting(true);
     try {
       await loginWithGoogle(redirectTarget);
@@ -145,40 +116,6 @@ export const RegisterPage: React.FC = () => {
 
   return (
     <div className="max-w-md mx-auto px-4 py-12">
-      {showSuccessPopup && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed top-5 right-4 sm:right-6 z-50 w-[calc(100%-2rem)] max-w-md rounded-xl bg-[#17613A] border border-[#207747] text-white shadow-[0_14px_34px_rgba(23,97,58,0.32)] transition-all duration-300 ease-out ${
-            popupAnimatedOpen
-              ? 'opacity-100 translate-y-0 scale-100'
-              : 'opacity-0 -translate-y-3 scale-95 pointer-events-none'
-          }`}
-        >
-          <div className="p-4 flex items-start gap-3">
-            <span
-              className="w-7 h-7 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5"
-              aria-hidden="true"
-            >
-              <Check className="w-4 h-4 text-white stroke-[2.75]" />
-            </span>
-
-            <p className="flex-1 text-sm font-medium leading-relaxed text-white">
-              <TranslatedText text={REGISTRATION_SUCCESS_MESSAGE} />
-            </p>
-
-            <button
-              type="button"
-              onClick={dismissSuccessPopup}
-              aria-label={t('common.dismiss')}
-              className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition-colors shrink-0"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="bg-white border border-[#E5E7EB] rounded-md p-6 sm:p-8">
         <span className="text-xs font-bold uppercase tracking-wider text-[#F47721]">
           {t('auth.createAccountBadge')}
@@ -193,6 +130,27 @@ export const RegisterPage: React.FC = () => {
         {error && (
           <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3">
             <TranslatedText text={error} />
+          </div>
+        )}
+
+        {verificationMsg && (
+          <div className="mt-4 bg-[#F5F8F5] border border-[#207747]/40 text-[#17613A] text-xs rounded p-3 space-y-2">
+            <div>
+              <TranslatedText text={verificationMsg} />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resendingVerification}
+                onClick={handleResendVerification}
+                className="font-semibold text-[#F47721] underline disabled:opacity-60"
+              >
+                {resendingVerification ? t('auth.sendingVerification') : t('auth.resendVerification')}
+              </button>
+              <Link to={loginLink} className="font-bold text-[#17613A] underline">
+                {t('auth.loginHere')}
+              </Link>
+            </div>
           </div>
         )}
 

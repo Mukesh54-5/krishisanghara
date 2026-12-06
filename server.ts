@@ -500,8 +500,7 @@ function getRequestOrigin(req: express.Request): string {
     typeof protoHeader === 'string' && protoHeader.trim()
       ? protoHeader.split(',')[0].trim()
       : req.protocol || 'http';
-  const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
-  const host = forwardedHost || req.get('host') || `localhost:${process.env.PORT || 3000}`;
+  const host = req.get('host') || `localhost:${process.env.PORT || 3000}`;
   return `${proto}://${host}`;
 }
 
@@ -644,13 +643,13 @@ app.post('/api/login', async (req, res) => {
 
     let authResult = await signInSupabaseWithPassword(normalizedEmail, rawPassword);
 
-    // Check unverified email error explicitly (return 401 rather than 403 so upstream reverse proxies do not replace JSON with an HTML 403 page)
+    // Check unverified email error explicitly
     if (
       !authResult.ok &&
       (authResult.errorCode === 'email_not_confirmed' ||
         (authResult.errorMessage || '').toLowerCase().includes('email not confirmed'))
     ) {
-      return res.status(401).json({
+      return res.status(403).json({
         error:
           'Please verify your email address using the confirmation link sent to your inbox before signing in.',
         needsEmailVerification: true,
@@ -701,34 +700,15 @@ app.post('/api/login', async (req, res) => {
           }
         }
       } else if (found.length > 0 && !found[0].passwordHash && authResult.status === 400) {
-        const admin = getSupabaseAdmin();
-        let isGoogleOnly = false;
-        if (admin && found[0].uid && !found[0].uid.startsWith('local_')) {
-          const { data: sbUserData } = await admin.auth.admin.getUserById(found[0].uid).catch(() => ({
-            data: null,
-          }));
-          const providers = Array.isArray(sbUserData?.user?.app_metadata?.providers)
-            ? (sbUserData.user.app_metadata.providers as string[])
-            : [];
-          if (providers.includes('google') && !providers.includes('email')) {
-            isGoogleOnly = true;
-          }
-        }
         return res.status(401).json({
-          error: isGoogleOnly
-            ? 'This account uses Google Sign-In. Please click Continue with Google.'
-            : 'Invalid email or password.',
+          error:
+            'Invalid email or password. If you registered with Google, please use Continue with Google.',
         });
       }
     }
 
     if (!authResult.ok || !authResult.session || !authResult.user) {
-      const status = authResult.status >= 500 ? 502 : 401;
-      const msg =
-        status === 502
-          ? authResult.errorMessage || 'Authentication service is temporarily unavailable.'
-          : 'Invalid email or password.';
-      return res.status(status).json({ error: msg });
+      return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
     const metadata = (authResult.user.user_metadata || {}) as Record<string, unknown>;
@@ -7282,29 +7262,6 @@ async function startServer() {
 
     return res.status(404).end();
   });
-
-  // Ensure unmatched /api routes and API middleware errors (e.g., malformed JSON) always return JSON rather than HTML
-  app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
-  });
-
-  app.use(
-    '/api',
-    (err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (res.headersSent) return next(err);
-      const status =
-        typeof (err as { status?: number })?.status === 'number'
-          ? (err as { status: number }).status
-          : 500;
-      const message =
-        err instanceof SyntaxError
-          ? 'Invalid JSON request payload.'
-          : err instanceof Error && err.message
-          ? err.message
-          : 'An unexpected server error occurred.';
-      res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
-    }
-  );
 
   if (process.env.NODE_ENV !== 'production') {
     let viteInstance: ViteDevServer | null = null;

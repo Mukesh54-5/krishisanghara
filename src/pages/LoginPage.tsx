@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Check, Eye, EyeOff, X } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { AuthActionError, useAuth } from '../context/AuthContext';
 import { TranslatedText } from '../context/DynamicTranslationContext';
 
@@ -10,12 +10,6 @@ function getSafeRedirect(raw: string | null): string {
     return '/dashboard';
   }
   return raw;
-}
-
-interface LoginPopupState {
-  type: 'error' | 'success';
-  message: string;
-  unverifiedEmail?: string | null;
 }
 
 export const LoginPage: React.FC = () => {
@@ -40,54 +34,11 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resendingVerification, setResendingVerification] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const [popup, setPopup] = useState<LoginPopupState | null>(null);
-  const [popupAnimatedOpen, setPopupAnimatedOpen] = useState(false);
-  const autoDismissTimerRef = useRef<number | null>(null);
-  const unmountTimerRef = useRef<number | null>(null);
-
-  const clearPopupTimers = () => {
-    if (autoDismissTimerRef.current !== null) {
-      window.clearTimeout(autoDismissTimerRef.current);
-      autoDismissTimerRef.current = null;
-    }
-    if (unmountTimerRef.current !== null) {
-      window.clearTimeout(unmountTimerRef.current);
-      unmountTimerRef.current = null;
-    }
-  };
-
-  const dismissPopup = () => {
-    clearPopupTimers();
-    setPopupAnimatedOpen(false);
-    unmountTimerRef.current = window.setTimeout(() => {
-      setPopup(null);
-    }, 300);
-  };
-
-  const showPopupNotification = (next: LoginPopupState) => {
-    clearPopupTimers();
-    setPopup(next);
-    setPopupAnimatedOpen(false);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        setPopupAnimatedOpen(true);
-      });
-    });
-    const duration =
-      next.type === 'success' ? 4000 : next.unverifiedEmail ? 8000 : 5500;
-    autoDismissTimerRef.current = window.setTimeout(() => {
-      dismissPopup();
-    }, duration);
-  };
-
-  useEffect(() => {
-    return () => {
-      clearPopupTimers();
-    };
-  }, []);
 
   useEffect(() => {
     if (loading || !user) return;
@@ -99,13 +50,11 @@ export const LoginPage: React.FC = () => {
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    clearPopupTimers();
-    setPopup(null);
+    setError(null);
+    setForgotMsg(null);
+    setUnverifiedEmail(null);
     if (!email.trim() || !password) {
-      showPopupNotification({
-        type: 'error',
-        message: t('auth.missingCredsError'),
-      });
+      setError(t('auth.missingCredsError'));
       return;
     }
     setSubmitting(true);
@@ -113,52 +62,39 @@ export const LoginPage: React.FC = () => {
       await loginWithEmail(email, password);
       navigate(redirectTarget, { replace: true });
     } catch (err) {
-      const needsEmailVerification =
-        err instanceof AuthActionError && Boolean(err.needsEmailVerification);
-      const targetEmail =
-        err instanceof AuthActionError && err.email ? err.email : email.trim();
-      showPopupNotification({
-        type: 'error',
-        message: err instanceof Error ? err.message : t('auth.loginFailed'),
-        unverifiedEmail: needsEmailVerification ? targetEmail : null,
-      });
+      if (err instanceof AuthActionError && err.needsEmailVerification) {
+        setUnverifiedEmail(err.email || email.trim());
+      }
+      setError(err instanceof Error ? err.message : t('auth.loginFailed'));
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleResendVerification = async () => {
-    const targetEmail = popup?.unverifiedEmail;
-    if (!targetEmail) return;
+    if (!unverifiedEmail) return;
     setResendingVerification(true);
+    setError(null);
     try {
-      const msg = await resendVerification(targetEmail);
-      showPopupNotification({
-        type: 'success',
-        message: msg,
-      });
+      const msg = await resendVerification(unverifiedEmail);
+      setForgotMsg(msg);
+      setUnverifiedEmail(null);
     } catch (err) {
-      showPopupNotification({
-        type: 'error',
-        message: err instanceof Error ? err.message : t('auth.resendFailed'),
-        unverifiedEmail: targetEmail,
-      });
+      setError(err instanceof Error ? err.message : t('auth.resendFailed'));
     } finally {
       setResendingVerification(false);
     }
   };
 
   const handleGoogleSignIn = async () => {
-    clearPopupTimers();
-    setPopup(null);
+    setError(null);
+    setForgotMsg(null);
+    setUnverifiedEmail(null);
     setSubmitting(true);
     try {
       await loginWithGoogle(redirectTarget);
     } catch (err) {
-      showPopupNotification({
-        type: 'error',
-        message: err instanceof Error ? err.message : t('auth.googleFailed'),
-      });
+      setError(err instanceof Error ? err.message : t('auth.googleFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -166,19 +102,13 @@ export const LoginPage: React.FC = () => {
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    clearPopupTimers();
-    setPopup(null);
+    setError(null);
+    setForgotMsg(null);
     try {
       const msg = await requestPasswordReset(forgotEmail);
-      showPopupNotification({
-        type: 'success',
-        message: msg || t('auth.recoverySent'),
-      });
+      setForgotMsg(msg || t('auth.recoverySent'));
     } catch (err) {
-      showPopupNotification({
-        type: 'error',
-        message: err instanceof Error ? err.message : t('auth.recoveryFailed'),
-      });
+      setError(err instanceof Error ? err.message : t('auth.recoveryFailed'));
     }
   };
 
@@ -188,62 +118,6 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="max-w-md mx-auto px-4 py-12">
-      {popup && (
-        <div
-          role={popup.type === 'error' ? 'alert' : 'status'}
-          aria-live={popup.type === 'error' ? 'assertive' : 'polite'}
-          className={`fixed top-5 right-4 sm:right-6 z-50 w-[calc(100%-2rem)] max-w-md rounded-xl border text-white transition-all duration-300 ease-out ${
-            popup.type === 'error'
-              ? 'bg-[#B91C1C] border-[#DC2626] shadow-[0_14px_34px_rgba(185,28,28,0.28)]'
-              : 'bg-[#17613A] border-[#207747] shadow-[0_14px_34px_rgba(23,97,58,0.32)]'
-          } ${
-            popupAnimatedOpen
-              ? 'opacity-100 translate-y-0 scale-100'
-              : 'opacity-0 -translate-y-3 scale-95 pointer-events-none'
-          }`}
-        >
-          <div className="p-4 flex items-start gap-3">
-            <span
-              className="w-7 h-7 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5"
-              aria-hidden="true"
-            >
-              {popup.type === 'error' ? (
-                <AlertCircle className="w-4 h-4 text-white stroke-[2.5]" />
-              ) : (
-                <Check className="w-4 h-4 text-white stroke-[2.75]" />
-              )}
-            </span>
-
-            <div className="flex-1 text-sm font-medium leading-relaxed text-white">
-              <p>
-                <TranslatedText text={popup.message} />
-              </p>
-              {popup.unverifiedEmail && (
-                <button
-                  type="button"
-                  disabled={resendingVerification}
-                  onClick={handleResendVerification}
-                  className="mt-2 inline-block text-xs font-semibold text-white underline hover:text-white/90 disabled:opacity-60"
-                >
-                  {resendingVerification
-                    ? t('auth.sendingVerification')
-                    : t('auth.resendVerification')}
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={dismissPopup}
-              aria-label={t('common.dismiss')}
-              className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition-colors shrink-0"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="bg-white border border-[#E5E7EB] rounded-md p-6 sm:p-8">
         <span className="text-xs font-bold uppercase tracking-wider text-[#F47721]">
           {isAdminIntent ? t('auth.protectedAdmin') : t('auth.farmerPortalAccess')}
@@ -266,6 +140,30 @@ export const LoginPage: React.FC = () => {
         {isAdminIntent && user && user.role !== 'admin' && (
           <div className="mt-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded p-3">
             {t('auth.nonAdminNotice', { email: user.email })}
+          </div>
+        )}
+
+        {error && (
+          <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-xs rounded p-3 space-y-2">
+            <div>
+              <TranslatedText text={error} />
+            </div>
+            {unverifiedEmail && (
+              <button
+                type="button"
+                disabled={resendingVerification}
+                onClick={handleResendVerification}
+                className="font-semibold text-[#17613A] underline hover:text-[#207747] disabled:opacity-60"
+              >
+                {resendingVerification ? t('auth.sendingVerification') : t('auth.resendVerification')}
+              </button>
+            )}
+          </div>
+        )}
+
+        {forgotMsg && (
+          <div className="mt-4 bg-[#F5F8F5] border border-[#207747]/40 text-[#17613A] text-xs rounded p-3">
+            <TranslatedText text={forgotMsg} />
           </div>
         )}
 

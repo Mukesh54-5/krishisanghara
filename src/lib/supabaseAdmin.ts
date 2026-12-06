@@ -76,15 +76,6 @@ function getServerAuthApiKey(): string {
   return supabaseAnonKey || supabaseServiceRoleKey;
 }
 
-function parseJsonSafe<T>(rawText: string): T | null {
-  if (!rawText) return null;
-  try {
-    return JSON.parse(rawText) as T;
-  } catch {
-    return null;
-  }
-}
-
 export async function signInSupabaseWithPassword(
   email: string,
   password: string
@@ -109,26 +100,18 @@ export async function signInSupabaseWithPassword(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Accept: 'application/json',
       apikey: getServerAuthApiKey(),
     },
     body: JSON.stringify({ email, password }),
   });
 
-  const rawText = await res.text().catch(() => '');
-  const data = parseJsonSafe<SupabaseAuthTokenResponse>(rawText) || {};
+  const data = (await res.json().catch(() => ({}))) as SupabaseAuthTokenResponse;
   if (!res.ok || !data.access_token || !data.user) {
-    const fallbackMsg =
-      res.status === 403
-        ? 'Authentication request rejected by upstream provider.'
-        : res.status >= 500
-        ? 'Authentication service is temporarily unavailable. Please try again.'
-        : 'Invalid login credentials.';
     return {
       ok: false,
       status: res.status,
       errorCode: data.error_code || data.error,
-      errorMessage: data.msg || data.error_description || data.message || fallbackMsg,
+      errorMessage: data.msg || data.error_description || data.message || 'Invalid login credentials.',
     };
   }
 
@@ -177,7 +160,6 @@ export async function signUpSupabaseUser(payload: {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Accept: 'application/json',
       apikey: apiKey,
     },
     body: JSON.stringify({
@@ -190,27 +172,17 @@ export async function signUpSupabaseUser(payload: {
     }),
   });
 
-  const rawText = await res.text().catch(() => '');
-  const data =
-    parseJsonSafe<
-      SupabaseAuthTokenResponse & {
-        id?: string;
-        email?: string;
-      }
-    >(rawText) || {};
+  const data = (await res.json().catch(() => ({}))) as SupabaseAuthTokenResponse & {
+    id?: string;
+    email?: string;
+  };
 
   if (!res.ok) {
     return {
       ok: false,
       status: res.status,
       errorCode: data.error_code || data.error,
-      errorMessage:
-        data.msg ||
-        data.error_description ||
-        data.message ||
-        (res.status >= 500
-          ? 'Registration service is temporarily unavailable. Please try again.'
-          : 'Registration failed.'),
+      errorMessage: data.msg || data.error_description || data.message || 'Registration failed.',
     };
   }
 
@@ -253,14 +225,12 @@ export async function refreshSupabaseSession(refreshToken: string): Promise<{
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Accept: 'application/json',
       apikey: apiKey,
     },
     body: JSON.stringify({ refresh_token: refreshToken }),
   });
 
-  const rawText = await res.text().catch(() => '');
-  const data = parseJsonSafe<SupabaseAuthTokenResponse>(rawText) || {};
+  const data = (await res.json().catch(() => ({}))) as SupabaseAuthTokenResponse;
   if (!res.ok || !data.access_token || !data.user) {
     return { ok: false };
   }
