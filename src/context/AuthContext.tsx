@@ -51,8 +51,70 @@ function getSafeRedirect(raw?: string | null): string {
   return raw;
 }
 
+function looksLikeHtml(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (/^\s*<(?:!doctype|html|head|body|title|h1|pre|script|style)\b/i.test(trimmed)) {
+    return true;
+  }
+  return /<(?:html|head|body|title|h1|div|p|pre)\b[^>]*>/i.test(trimmed);
+}
+
+function sanitizeErrorMessage(
+  raw: string | undefined | null,
+  status?: number,
+  fallback = 'Authentication request failed. Please try again.'
+): string {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (!cleaned || looksLikeHtml(cleaned)) {
+    if (status === 403) {
+      return 'Access was rejected by the authentication gateway (403). Please refresh the page and try again, or use Continue with Google.';
+    }
+    if (status === 401) {
+      return 'Invalid email or password.';
+    }
+    if (status === 429) {
+      return 'Too many attempts. Please wait a moment and try again.';
+    }
+    if (status && status >= 500) {
+      return 'Authentication service is temporarily unavailable. Please try again in a moment.';
+    }
+    return fallback;
+  }
+  return cleaned;
+}
+
+function extractReadableApiError(
+  rawText: string,
+  status: number,
+  fallback: string
+): { message: string; parsed: Record<string, any> } {
+  let parsed: Record<string, any> = {};
+  if (rawText) {
+    try {
+      const json = JSON.parse(rawText);
+      if (json && typeof json === 'object') {
+        parsed = json as Record<string, any>;
+      }
+    } catch {
+      parsed = {};
+    }
+  }
+  const candidate =
+    typeof parsed.error === 'string'
+      ? parsed.error
+      : typeof parsed.message === 'string'
+      ? parsed.message
+      : rawText;
+  return {
+    message: sanitizeErrorMessage(candidate, status, fallback),
+    parsed,
+  };
+}
+
 function formatSupabaseAuthError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err || '');
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const msg = sanitizeErrorMessage(raw, undefined, 'Google Sign-In failed.');
   const lower = msg.toLowerCase();
   if (lower.includes('provider is not enabled')) {
     return 'Google OAuth provider is not enabled yet in Supabase Authentication settings.';
@@ -60,10 +122,13 @@ function formatSupabaseAuthError(err: unknown): string {
   if (lower.includes('redirect') && lower.includes('not allowed')) {
     return 'This app callback URL (/auth/callback) must be added to Supabase Auth Redirect URLs.';
   }
+  if (lower.includes('access_denied')) {
+    return 'Google Sign-In was cancelled or denied.';
+  }
   if (lower.includes('network') || lower.includes('fetch')) {
     return 'Network error while connecting to Supabase Authentication. Please check your connection.';
   }
-  return msg || 'Google Sign-In failed.';
+  return msg;
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -91,17 +156,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
           Authorization: `Bearer ${accessToken}`,
         },
         credentials: 'same-origin',
         body: JSON.stringify(refreshToken ? { refreshToken } : {}),
       });
+      const rawText = await res.text().catch(() => '');
+      const { message, parsed: data } = extractReadableApiError(
+        rawText,
+        res.status,
+        'Failed to synchronize authenticated session.'
+      );
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to synchronize authenticated session.');
+        throw new Error(message);
       }
-      const data = await res.json();
       setToken(accessToken);
       setUser(data.user ?? null);
       setProfile(data.profile ?? null);
@@ -388,30 +458,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithEmail = async (email: string, password: string) => {
+    const trimmedEmail = email.trim();
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
-      body: JSON.stringify({ email: email.trim(), password }),
+      body: JSON.stringify({ email: trimmedEmail, password }),
     });
     const rawText = await res.text().catch(() => '');
-    let data: Record<string, any> = {};
-    try {
-      data = rawText ? JSON.parse(rawText) : {};
-    } catch {
-      data = {};
-    }
-    if (!res.ok) {
-      throw new AuthActionError(
-        data.error || rawText || `Login failed (HTTP ${res.status}).`,
-        {
-          needsEmailVerification: Boolean(data.needsEmailVerification),
-          email: typeof data.email === 'string' ? data.email : email.trim(),
+    const { message: readableError, parsed: data } = extractReadableApiError(
+      rawText,
+      res.status,
+      `Login failed (HTTP ${res.status}).`
+    );
+
+    // If an intermediate proxy/WAF intercepted /api/login with a non-JSON 403 HTML page,
+    // authenticate directly with real Supabase Auth and sync the verified JWT via /api/auth/sync.
+    if (!res.ok && res.status === 403 && !data.error) {
+      const sb = await getSupabaseClient();
+      if (sb) {
+        const { data: sbData, error: sbErr } = await sb.auth.signInWithPassword({
+          email: trimmedEmail.toLowerCase(),
+          password,
+        });
+        if (sbErr) {
+          const sbMsgLower = (sbErr.message || '').toLowerCase();
+          if (sbErr.code === 'email_not_confirmed' || sbMsgLower.includes('email not confirmed')) {
+            throw new AuthActionError(
+              'Please verify your email address using the confirmation link sent to your inbox before signing in.',
+              { needsEmailVerification: true, email: trimmedEmail.toLowerCase() }
+            );
+          }
+          if (sbErr.code === 'invalid_credentials' || sbMsgLower.includes('invalid login credentials')) {
+            throw new Error('Invalid email or password.');
+          }
+          throw new Error(
+            sanitizeErrorMessage(sbErr.message, sbErr.status, 'Unable to sign in right now.')
+          );
         }
-      );
+        if (sbData.session?.access_token) {
+          await syncSupabaseSession(sbData.session.access_token, sbData.session.refresh_token);
+          return;
+        }
+      }
+    }
+
+    if (!res.ok) {
+      throw new AuthActionError(readableError, {
+        needsEmailVerification: Boolean(data.needsEmailVerification),
+        email: typeof data.email === 'string' ? data.email : trimmedEmail,
+      });
     }
 
     setToken(data.token);
@@ -442,6 +542,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
@@ -453,14 +554,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }),
     });
     const rawText = await res.text().catch(() => '');
-    let data: Record<string, any> = {};
-    try {
-      data = rawText ? JSON.parse(rawText) : {};
-    } catch {
-      data = {};
-    }
+    const { message: readableError, parsed: data } = extractReadableApiError(
+      rawText,
+      res.status,
+      `Registration failed (HTTP ${res.status}).`
+    );
     if (!res.ok) {
-      throw new Error(data.error || rawText || `Registration failed (HTTP ${res.status}).`);
+      throw new Error(readableError);
     }
 
     if (data.needsEmailVerification || !data.token) {
@@ -496,14 +596,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
       body: JSON.stringify({ email: email.trim() }),
     });
-    const data = await res.json().catch(() => ({}));
+    const rawText = await res.text().catch(() => '');
+    const { message: readableError, parsed: data } = extractReadableApiError(
+      rawText,
+      res.status,
+      'Unable to send password reset email.'
+    );
     if (!res.ok) {
-      throw new Error(data.error || 'Unable to send password reset email.');
+      throw new Error(readableError);
     }
     return (
       data.message ||
@@ -516,14 +622,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
       body: JSON.stringify({ email: email.trim() }),
     });
-    const data = await res.json().catch(() => ({}));
+    const rawText = await res.text().catch(() => '');
+    const { message: readableError, parsed: data } = extractReadableApiError(
+      rawText,
+      res.status,
+      'Unable to resend verification email.'
+    );
     if (!res.ok) {
-      throw new Error(data.error || 'Unable to resend verification email.');
+      throw new Error(readableError);
     }
     return data.message || 'Verification email sent! Please check your inbox.';
   };

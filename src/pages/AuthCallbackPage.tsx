@@ -39,6 +39,14 @@ export const AuthCallbackPage: React.FC = () => {
   useEffect(() => {
     let active = true;
 
+    const sanitizeCallbackError = (raw: string | null | undefined, fallback: string) => {
+      const text = typeof raw === 'string' ? raw.trim() : '';
+      if (!text || /<(?:!doctype|html|head|body|title|h1|div|p|pre)\b/i.test(text)) {
+        return fallback;
+      }
+      return text;
+    };
+
     (async () => {
       const hashParams = parseHashParams(window.location.hash);
       const errMsg =
@@ -47,12 +55,79 @@ export const AuthCallbackPage: React.FC = () => {
         hashParams.get('error_description') ||
         hashParams.get('error');
 
+      const flowType = searchParams.get('type') || hashParams.get('type') || '';
+      const code = searchParams.get('code');
+      const tokenHash = searchParams.get('token_hash');
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+
+      const isOAuthPopup =
+        flowType !== 'recovery' &&
+        Boolean(window.opener && window.opener !== window && !window.opener.closed);
+
+      if (isOAuthPopup) {
+        if (errMsg) {
+          const cleanErr = sanitizeCallbackError(
+            errMsg,
+            t('authCallback.callbackErrorFallback')
+          );
+          window.opener.postMessage(
+            { type: 'SUPABASE_OAUTH_CALLBACK', error: cleanErr },
+            window.location.origin
+          );
+          if (active) setError(cleanErr);
+          window.setTimeout(() => {
+            try {
+              window.close();
+            } catch {
+              // Ignore close errors
+            }
+          }, 150);
+          return;
+        }
+
+        if (code) {
+          window.opener.postMessage(
+            { type: 'SUPABASE_OAUTH_CALLBACK', code },
+            window.location.origin
+          );
+          window.setTimeout(() => {
+            try {
+              window.close();
+            } catch {
+              // Ignore close errors
+            }
+          }, 1200);
+          return;
+        }
+
+        if (accessToken) {
+          window.opener.postMessage(
+            {
+              type: 'SUPABASE_OAUTH_CALLBACK',
+              accessToken,
+              refreshToken: refreshToken || '',
+            },
+            window.location.origin
+          );
+          window.setTimeout(() => {
+            try {
+              window.close();
+            } catch {
+              // Ignore close errors
+            }
+          }, 1200);
+          return;
+        }
+      }
+
       if (errMsg) {
-        if (active) setError(errMsg);
+        if (active) {
+          setError(sanitizeCallbackError(errMsg, t('authCallback.callbackErrorFallback')));
+        }
         return;
       }
 
-      const flowType = searchParams.get('type') || hashParams.get('type') || '';
       let storedNext: string | null = null;
       try {
         storedNext = sessionStorage.getItem('km_oauth_next');
@@ -61,8 +136,6 @@ export const AuthCallbackPage: React.FC = () => {
         // Ignore storage error
       }
       const nextPath = getSafeRedirect(searchParams.get('next') || storedNext);
-      const code = searchParams.get('code');
-      const tokenHash = searchParams.get('token_hash');
 
       try {
         const sb = await getSupabaseClient();
@@ -88,17 +161,13 @@ export const AuthCallbackPage: React.FC = () => {
           });
           if (otpErr) throw otpErr;
           session = data.session;
-        } else if (!session) {
-          const accessToken = hashParams.get('access_token');
-          const refreshToken = hashParams.get('refresh_token');
-          if (accessToken && refreshToken) {
-            const { data, error: setErr } = await sb.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-            });
-            if (setErr) throw setErr;
-            session = data.session;
-          }
+        } else if (!session && accessToken && refreshToken) {
+          const { data, error: setErr } = await sb.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (setErr) throw setErr;
+          session = data.session;
         }
 
         if (!session?.access_token) {
@@ -130,9 +199,10 @@ export const AuthCallbackPage: React.FC = () => {
       } catch (err) {
         if (active) {
           setError(
-            err instanceof Error
-              ? err.message
-              : t('authCallback.callbackErrorFallback')
+            sanitizeCallbackError(
+              err instanceof Error ? err.message : null,
+              t('authCallback.callbackErrorFallback')
+            )
           );
         }
       }
