@@ -99,11 +99,17 @@ function isSameOriginStateChange(req: Request): boolean {
   if (req.headers['x-requested-with'] === 'XMLHttpRequest') {
     return true;
   }
+  const forwardedHostHeader = req.headers['x-forwarded-host'];
+  const forwardedHost =
+    typeof forwardedHostHeader === 'string' && forwardedHostHeader.trim()
+      ? forwardedHostHeader.split(',')[0].trim()
+      : '';
   const host = req.get('host');
   const origin = req.get('origin');
-  if (origin && host) {
+  if (origin && (forwardedHost || host)) {
     try {
-      return new URL(origin).host === host;
+      const originHost = new URL(origin).host;
+      return originHost === forwardedHost || originHost === host;
     } catch {
       return false;
     }

@@ -6,6 +6,7 @@ import React, { Component, useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AuthProvider } from './context/AuthContext';
+import { AuthToastProvider } from './context/AuthToastContext';
 import { DynamicTranslationProvider } from './context/DynamicTranslationContext';
 import { NotificationProvider } from './context/NotificationContext';
 import i18n, { getNormalizedLang } from './translations/i18n';
@@ -79,6 +80,7 @@ export default function App() {
     <AppErrorBoundary>
       <AuthProvider>
       <DynamicTranslationProvider>
+      <AuthToastProvider>
       <BrowserRouter>
       <NotificationProvider>
         <Routes>
@@ -229,6 +231,7 @@ export default function App() {
         </Routes>
       </NotificationProvider>
       </BrowserRouter>
+      </AuthToastProvider>
       </DynamicTranslationProvider>
       </AuthProvider>
     </AppErrorBoundary>

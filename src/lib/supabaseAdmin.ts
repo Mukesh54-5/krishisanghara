@@ -76,6 +76,16 @@ function getServerAuthApiKey(): string {
   return supabaseAnonKey || supabaseServiceRoleKey;
 }
 
+async function parseAuthJsonSafe<T extends Record<string, unknown>>(res: globalThis.Response): Promise<T> {
+  const text = await res.text().catch(() => '');
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
 export async function signInSupabaseWithPassword(
   email: string,
   password: string
@@ -100,18 +110,25 @@ export async function signInSupabaseWithPassword(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      Accept: 'application/json',
       apikey: getServerAuthApiKey(),
     },
     body: JSON.stringify({ email, password }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as SupabaseAuthTokenResponse;
+  const data = await parseAuthJsonSafe<SupabaseAuthTokenResponse & Record<string, unknown>>(res);
   if (!res.ok || !data.access_token || !data.user) {
     return {
       ok: false,
       status: res.status,
       errorCode: data.error_code || data.error,
-      errorMessage: data.msg || data.error_description || data.message || 'Invalid login credentials.',
+      errorMessage:
+        data.msg ||
+        data.error_description ||
+        data.message ||
+        (res.status === 403
+          ? 'Authentication request rejected by Supabase Auth.'
+          : 'Invalid login credentials.'),
     };
   }
 
@@ -132,16 +149,59 @@ export async function signUpSupabaseUser(payload: {
   password: string;
   fullName: string;
   mobileNumber: string;
-  emailRedirectTo?: string;
 }): Promise<{
   ok: boolean;
   status: number;
   user?: SupabaseAuthUser;
   session?: { accessToken: string; refreshToken: string; expiresIn?: number };
-  needsEmailVerification?: boolean;
   errorCode?: string;
   errorMessage?: string;
 }> {
+  const admin = getSupabaseAdmin();
+  if (admin) {
+    const { data: createdData, error: createError } = await admin.auth.admin.createUser({
+      email: payload.email,
+      password: payload.password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: payload.fullName,
+        mobile_number: payload.mobileNumber,
+      },
+    });
+
+    if (createError || !createdData?.user) {
+      const msg = (createError?.message || '').toLowerCase();
+      const code = (createError as { code?: string } | null)?.code;
+      if (
+        code === 'email_exists' ||
+        code === 'user_already_exists' ||
+        msg.includes('already registered') ||
+        msg.includes('already exists')
+      ) {
+        return {
+          ok: false,
+          status: 409,
+          errorCode: 'user_already_exists',
+          errorMessage: 'An account with this email already exists.',
+        };
+      }
+      return {
+        ok: false,
+        status: (createError as { status?: number } | null)?.status || 400,
+        errorCode: code,
+        errorMessage: createError?.message || 'Registration failed.',
+      };
+    }
+
+    const signInRes = await signInSupabaseWithPassword(payload.email, payload.password);
+    return {
+      ok: true,
+      status: 201,
+      user: signInRes.user || createdData.user,
+      session: signInRes.ok ? signInRes.session : undefined,
+    };
+  }
+
   const apiKey = getServerAuthApiKey();
   if (!supabaseUrl || !apiKey) {
     return {
@@ -152,14 +212,11 @@ export async function signUpSupabaseUser(payload: {
     };
   }
 
-  const redirectQuery = payload.emailRedirectTo
-    ? `?redirect_to=${encodeURIComponent(payload.emailRedirectTo)}`
-    : '';
-
-  const res = await fetch(`${supabaseUrl}/auth/v1/signup${redirectQuery}`, {
+  const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      Accept: 'application/json',
       apikey: apiKey,
     },
     body: JSON.stringify({
@@ -172,10 +229,9 @@ export async function signUpSupabaseUser(payload: {
     }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as SupabaseAuthTokenResponse & {
-    id?: string;
-    email?: string;
-  };
+  const data = await parseAuthJsonSafe<
+    SupabaseAuthTokenResponse & Record<string, unknown> & { id?: string; email?: string }
+  >(res);
 
   if (!res.ok) {
     return {
@@ -186,28 +242,20 @@ export async function signUpSupabaseUser(payload: {
     };
   }
 
-  // GoTrue returns either { access_token, refresh_token, user } or a user object when confirmation is required
   const authUser = data.user || (data.id ? (data as unknown as SupabaseAuthUser) : undefined);
-
-  if (data.access_token && authUser) {
-    return {
-      ok: true,
-      status: res.status,
-      user: authUser,
-      session: {
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token || '',
-        expiresIn: data.expires_in,
-      },
-      needsEmailVerification: false,
-    };
-  }
 
   return {
     ok: true,
     status: res.status,
     user: authUser,
-    needsEmailVerification: true,
+    session:
+      data.access_token && authUser
+        ? {
+            accessToken: data.access_token,
+            refreshToken: data.refresh_token || '',
+            expiresIn: data.expires_in,
+          }
+        : undefined,
   };
 }
 
@@ -225,12 +273,13 @@ export async function refreshSupabaseSession(refreshToken: string): Promise<{
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      Accept: 'application/json',
       apikey: apiKey,
     },
     body: JSON.stringify({ refresh_token: refreshToken }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as SupabaseAuthTokenResponse;
+  const data = await parseAuthJsonSafe<SupabaseAuthTokenResponse & Record<string, unknown>>(res);
   if (!res.ok || !data.access_token || !data.user) {
     return { ok: false };
   }
@@ -277,26 +326,6 @@ export async function sendSupabasePasswordReset(
   }
 
   const { error } = await admin.auth.resetPasswordForEmail(email, { redirectTo });
-  if (error) {
-    return { ok: false, errorMessage: error.message };
-  }
-  return { ok: true };
-}
-
-export async function resendSupabaseSignupConfirmation(
-  email: string,
-  emailRedirectTo: string
-): Promise<{ ok: boolean; errorMessage?: string }> {
-  const admin = getSupabaseAdmin();
-  if (!admin) {
-    return { ok: false, errorMessage: 'Supabase authentication is not configured.' };
-  }
-
-  const { error } = await admin.auth.resend({
-    type: 'signup',
-    email,
-    options: { emailRedirectTo },
-  });
   if (error) {
     return { ok: false, errorMessage: error.message };
   }

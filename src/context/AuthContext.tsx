@@ -3,20 +3,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import type { AuthUser, FarmerProfile } from '../types';
 
 export interface RegisterResult {
-  needsEmailVerification: boolean;
   message?: string;
-}
-
-export class AuthActionError extends Error {
-  needsEmailVerification?: boolean;
-  email?: string;
-
-  constructor(message: string, opts?: { needsEmailVerification?: boolean; email?: string }) {
-    super(message);
-    this.name = 'AuthActionError';
-    this.needsEmailVerification = opts?.needsEmailVerification;
-    this.email = opts?.email;
-  }
 }
 
 interface AuthContextValue {
@@ -34,7 +21,6 @@ interface AuthContextValue {
     confirmPassword: string;
   }) => Promise<RegisterResult>;
   requestPasswordReset: (email: string) => Promise<string>;
-  resendVerification: (email: string) => Promise<string>;
   updatePassword: (newPassword: string) => Promise<void>;
   syncSupabaseSession: (accessToken: string, refreshToken?: string | null) => Promise<AuthUser | null>;
   logout: () => Promise<void>;
@@ -49,6 +35,21 @@ function getSafeRedirect(raw?: string | null): string {
     return '/dashboard';
   }
   return raw;
+}
+
+function sanitizeApiErrorText(rawText: string, status: number, fallback: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return fallback;
+  if (/^<!doctype\s+html|^<html[\s>]|<\/html>/i.test(trimmed) || /<[a-z][\s\S]*>/i.test(trimmed)) {
+    if (status === 403) {
+      return 'Authentication request could not be processed (HTTP 403). Please try again.';
+    }
+    if (status === 429) {
+      return 'Too many requests. Please wait a moment and try again.';
+    }
+    return fallback;
+  }
+  return trimmed;
 }
 
 function formatSupabaseAuthError(err: unknown): string {
@@ -388,30 +389,58 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginWithEmail = async (email: string, password: string) => {
+    const trimmedEmail = email.trim();
     const res = await fetch('/api/login', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
-      body: JSON.stringify({ email: email.trim(), password }),
+      body: JSON.stringify({ email: trimmedEmail, password }),
     });
     const rawText = await res.text().catch(() => '');
     let data: Record<string, any> = {};
+    let parsedJson = false;
     try {
-      data = rawText ? JSON.parse(rawText) : {};
+      if (rawText) {
+        data = JSON.parse(rawText);
+        parsedJson = true;
+      }
     } catch {
       data = {};
     }
+
     if (!res.ok) {
-      throw new AuthActionError(
-        data.error || rawText || `Login failed (HTTP ${res.status}).`,
-        {
-          needsEmailVerification: Boolean(data.needsEmailVerification),
-          email: typeof data.email === 'string' ? data.email : email.trim(),
+      // If an upstream gateway/WAF intercepted POST /api/login with a non-JSON 403 HTML page,
+      // authenticate directly against Supabase Auth and sync the verified session with the backend.
+      if (!parsedJson && res.status === 403) {
+        const sb = await getSupabaseClient();
+        if (sb) {
+          const { data: sbData, error: sbErr } = await sb.auth.signInWithPassword({
+            email: trimmedEmail.toLowerCase(),
+            password,
+          });
+          if (sbErr) {
+            throw new Error(sbErr.message || 'Invalid email or password.');
+          }
+          if (sbData.session?.access_token) {
+            await syncSupabaseSession(
+              sbData.session.access_token,
+              sbData.session.refresh_token
+            );
+            return;
+          }
         }
+      }
+
+      const fallbackMsg = sanitizeApiErrorText(
+        rawText,
+        res.status,
+        `Login failed (HTTP ${res.status}).`
       );
+      throw new Error(data.error || fallbackMsg);
     }
 
     setToken(data.token);
@@ -442,6 +471,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
@@ -460,35 +490,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       data = {};
     }
     if (!res.ok) {
-      throw new Error(data.error || rawText || `Registration failed (HTTP ${res.status}).`);
+      const fallbackMsg = sanitizeApiErrorText(
+        rawText,
+        res.status,
+        `Registration failed (HTTP ${res.status}).`
+      );
+      throw new Error(data.error || fallbackMsg);
     }
 
-    if (data.needsEmailVerification || !data.token) {
-      return {
-        needsEmailVerification: true,
-        message:
-          data.message ||
-          'Registration successful! Please check your email inbox and click the verification link before signing in.',
-      };
-    }
+    if (data.token) {
+      setToken(data.token);
+      setUser(data.user);
+      setProfile(data.profile ?? null);
 
-    setToken(data.token);
-    setUser(data.user);
-    setProfile(data.profile ?? null);
-
-    if (data.refreshToken) {
-      const sb = await getSupabaseClient();
-      if (sb) {
-        await sb.auth
-          .setSession({
-            access_token: data.token,
-            refresh_token: data.refreshToken,
-          })
-          .catch(() => {});
+      if (data.refreshToken) {
+        const sb = await getSupabaseClient();
+        if (sb) {
+          await sb.auth
+            .setSession({
+              access_token: data.token,
+              refresh_token: data.refreshToken,
+            })
+            .catch(() => {});
+        }
       }
+    } else {
+      await loginWithEmail(payload.email.trim(), payload.password);
     }
 
-    return { needsEmailVerification: false };
+    return {
+      message: data.message || 'Registration Successful! Your farmer account has been created.',
+    };
   };
 
   const requestPasswordReset = async (email: string): Promise<string> => {
@@ -496,6 +528,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
       credentials: 'same-origin',
@@ -509,23 +542,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       data.message ||
       'If an account matches that email address, a password reset link has been sent to your inbox.'
     );
-  };
-
-  const resendVerification = async (email: string): Promise<string> => {
-    const res = await fetch('/api/auth/resend-verification', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      credentials: 'same-origin',
-      body: JSON.stringify({ email: email.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || 'Unable to resend verification email.');
-    }
-    return data.message || 'Verification email sent! Please check your inbox.';
   };
 
   const updatePassword = async (newPassword: string) => {
@@ -581,7 +597,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithEmail,
         registerWithEmail,
         requestPasswordReset,
-        resendVerification,
         updatePassword,
         syncSupabaseSession,
         logout,

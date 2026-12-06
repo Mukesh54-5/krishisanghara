@@ -36,7 +36,6 @@ import {
   findSupabaseAuthUserByEmail,
   getSupabaseAdmin,
   getSupabasePublicConfig,
-  resendSupabaseSignupConfirmation,
   sendSupabasePasswordReset,
   signInSupabaseWithPassword,
   signUpSupabaseUser,
@@ -500,7 +499,12 @@ function getRequestOrigin(req: express.Request): string {
     typeof protoHeader === 'string' && protoHeader.trim()
       ? protoHeader.split(',')[0].trim()
       : req.protocol || 'http';
-  const host = req.get('host') || `localhost:${process.env.PORT || 3000}`;
+  const forwardedHostHeader = req.headers['x-forwarded-host'];
+  const forwardedHost =
+    typeof forwardedHostHeader === 'string' && forwardedHostHeader.trim()
+      ? forwardedHostHeader.split(',')[0].trim()
+      : '';
+  const host = forwardedHost || req.get('host') || `localhost:${process.env.PORT || 3000}`;
   return `${proto}://${host}`;
 }
 
@@ -556,13 +560,11 @@ app.post('/api/register', async (req, res) => {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
 
-    const origin = getRequestOrigin(req);
     const sbSignUp = await signUpSupabaseUser({
       email: normalizedEmail,
       password,
       fullName: fullName.trim(),
       mobileNumber: trimmedMobile,
-      emailRedirectTo: `${origin}/auth/callback`,
     });
 
     if (!sbSignUp.ok || !sbSignUp.user) {
@@ -599,11 +601,7 @@ app.post('/api/register', async (req, res) => {
     res.status(201).json({
       token: sbSignUp.session?.accessToken ?? null,
       refreshToken: sbSignUp.session?.refreshToken ?? null,
-      needsEmailVerification: Boolean(sbSignUp.needsEmailVerification || !sbSignUp.session),
-      message:
-        sbSignUp.needsEmailVerification || !sbSignUp.session
-          ? 'Registration successful! Please check your email inbox and click the verification link before signing in.'
-          : undefined,
+      message: 'Registration Successful! Your farmer account has been created.',
       user: {
         id: createdUser.id,
         uid: createdUser.uid,
@@ -643,18 +641,21 @@ app.post('/api/login', async (req, res) => {
 
     let authResult = await signInSupabaseWithPassword(normalizedEmail, rawPassword);
 
-    // Check unverified email error explicitly
+    // If an older account in Supabase Auth was still awaiting email confirmation, confirm it automatically
+    // so users can sign in directly with email and password without email verification.
     if (
       !authResult.ok &&
       (authResult.errorCode === 'email_not_confirmed' ||
         (authResult.errorMessage || '').toLowerCase().includes('email not confirmed'))
     ) {
-      return res.status(403).json({
-        error:
-          'Please verify your email address using the confirmation link sent to your inbox before signing in.',
-        needsEmailVerification: true,
-        email: normalizedEmail,
-      });
+      const admin = getSupabaseAdmin();
+      if (admin) {
+        const sbUser = await findSupabaseAuthUserByEmail(normalizedEmail);
+        if (sbUser) {
+          await admin.auth.admin.updateUserById(sbUser.id, { email_confirm: true });
+          authResult = await signInSupabaseWithPassword(normalizedEmail, rawPassword);
+        }
+      }
     }
 
     // Transparently migrate existing bcrypt accounts in public.users into Supabase Auth on valid password
@@ -708,6 +709,16 @@ app.post('/api/login', async (req, res) => {
     }
 
     if (!authResult.ok || !authResult.session || !authResult.user) {
+      if (authResult.status === 429) {
+        return res.status(429).json({
+          error: 'Too many login attempts. Please wait a moment and try again.',
+        });
+      }
+      if (authResult.status >= 500) {
+        return res.status(authResult.status).json({
+          error: authResult.errorMessage || 'Authentication service temporarily unavailable.',
+        });
+      }
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
@@ -778,33 +789,6 @@ app.post('/api/forgot-password', async (req, res) => {
   } catch (error) {
     console.error('Forgot password error:', error);
     res.status(500).json({ error: 'Unable to process password reset request right now.' });
-  }
-});
-
-// Auth: Resend email verification link
-app.post('/api/auth/resend-verification', async (req, res) => {
-  try {
-    const { email } = req.body ?? {};
-    if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ error: 'Please provide a valid email address.' });
-    }
-    const normalizedEmail = email.trim().toLowerCase();
-    const result = await resendSupabaseSignupConfirmation(
-      normalizedEmail,
-      `${getRequestOrigin(req)}/auth/callback`
-    );
-    if (!result.ok) {
-      return res.status(400).json({
-        error: result.errorMessage || 'Unable to resend verification email right now.',
-      });
-    }
-    res.json({
-      message:
-        'Verification email sent! Please check your inbox and spam folder for the confirmation link.',
-    });
-  } catch (error) {
-    console.error('Resend verification error:', error);
-    res.status(500).json({ error: 'Unable to resend verification email right now.' });
   }
 });
 
@@ -7261,6 +7245,22 @@ async function startServer() {
     }
 
     return res.status(404).end();
+  });
+
+  app.use('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!req.path.startsWith('/api')) {
+      return next(err);
+    }
+    console.error('Unhandled API error:', err);
+    if (res.headersSent) {
+      return next(err);
+    }
+    const message = err instanceof Error ? err.message : 'Internal server error.';
+    return res.status(500).json({ error: message });
   });
 
   if (process.env.NODE_ENV !== 'production') {

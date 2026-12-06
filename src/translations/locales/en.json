@@ -227,7 +227,7 @@
     "hideConfirmPassword": "Hide confirm password",
     "showConfirmPassword": "Show confirm password",
     "creatingAccount": "Creating Account...",
-    "createAccountBtn": "Create Farmer Account",
+    "createAccountBtn": "Create Account",
     "alreadyRegistered": "Already registered?",
     "loginHere": "Login here",
     "nameLengthError": "Please enter your full name (at least 2 characters).",

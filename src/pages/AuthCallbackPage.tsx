@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useAuthToast } from '../context/AuthToastContext';
 import { getSupabaseClient } from '../lib/supabase';
 import { TranslatedText } from '../context/DynamicTranslationContext';
 
@@ -23,6 +24,7 @@ export const AuthCallbackPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { syncSupabaseSession, updatePassword } = useAuth();
+  const { showSuccessToast } = useAuthToast();
 
   const [statusKey, setStatusKey] = useState<'authCallback.completingAuth' | 'authCallback.setNewPasswordPrompt'>(
     'authCallback.completingAuth'
@@ -122,10 +124,12 @@ export const AuthCallbackPage: React.FC = () => {
         }
 
         if (nextPath.startsWith('/admin') && syncedUser?.role !== 'admin') {
+          showSuccessToast('Login successful!', 4000);
           navigate('/dashboard', { replace: true });
           return;
         }
 
+        showSuccessToast('Login successful!', 4000);
         navigate(nextPath, { replace: true });
       } catch (err) {
         if (active) {
@@ -141,7 +145,7 @@ export const AuthCallbackPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [navigate, searchParams, syncSupabaseSession, t]);
+  }, [navigate, searchParams, showSuccessToast, syncSupabaseSession, t]);
 
   const handlePasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
