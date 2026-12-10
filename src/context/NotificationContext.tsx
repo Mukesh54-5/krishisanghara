@@ -14,9 +14,11 @@ import {
   clearAllNotificationsApi,
   dismissNotificationApi,
   fetchNotifications,
+  fetchVapidPublicKey,
   invalidateSchemeCache,
   markAllNotificationsAsRead,
   markNotificationAsRead,
+  subscribeWebPushApi,
 } from '../services/api';
 import type { SchemeNotificationItem } from '../types';
 
@@ -151,6 +153,26 @@ function getBrowserNotificationPermission(): BrowserNotificationSupport {
   return window.Notification.permission;
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 function sortAndDedupe(items: SchemeNotificationItem[]): SchemeNotificationItem[] {
   const map = new Map<string, SchemeNotificationItem>();
   for (const item of items) {
@@ -194,6 +216,52 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const perm = getBrowserNotificationPermission();
     setBrowserPermission(perm);
     return perm;
+  }, []);
+
+  const syncWebPushSubscription = useCallback(async () => {
+    if (
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window)
+    ) {
+      return;
+    }
+    if (window.Notification.permission !== 'granted') return;
+
+    try {
+      const publicKey = await fetchVapidPublicKey();
+      if (!publicKey) return;
+
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      const registration = await navigator.serviceWorker.ready;
+      if (!registration?.pushManager) return;
+
+      const applicationServerKey = urlBase64ToUint8Array(publicKey);
+      let subscription = await registration.pushManager.getSubscription();
+
+      if (subscription?.options?.applicationServerKey) {
+        const existingKey = new Uint8Array(subscription.options.applicationServerKey);
+        if (!uint8ArraysEqual(existingKey, applicationServerKey)) {
+          await subscription.unsubscribe().catch(() => false);
+          subscription = null;
+        }
+      }
+
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+      }
+
+      const subJson = subscription.toJSON();
+      if (subJson?.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+        await subscribeWebPushApi(subJson, authRef.current.token);
+      }
+    } catch {
+      // Ignore push registration errors in restricted preview/webview environments
+    }
   }, []);
 
   const dispatchBrowserNotification = useCallback(
@@ -321,7 +389,17 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setLoading(true);
     }
     void refreshNotifications();
-  }, [authLoading, user?.id, token, applyClientStateFilter, refreshNotifications]);
+    if (getBrowserNotificationPermission() === 'granted') {
+      void syncWebPushSubscription();
+    }
+  }, [
+    authLoading,
+    user?.id,
+    token,
+    applyClientStateFilter,
+    refreshNotifications,
+    syncWebPushSubscription,
+  ]);
 
   // Real-time Server-Sent Events subscription for new / updated scheme announcements
   useEffect(() => {
@@ -441,6 +519,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         notifications.forEach((n) => pushed.add(n.eventKey));
         writePushedKeys(pushed);
         markPushBaselineInitialized();
+        void syncWebPushSubscription();
         try {
           new window.Notification(t('notifications.alertsEnabledTitle'), {
             body: t('notifications.alertsEnabledBody'),
@@ -456,7 +535,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setBrowserPermission(current);
       return current;
     }
-  }, [notifications, t]);
+  }, [notifications, syncWebPushSubscription, t]);
 
   const markAsRead = useCallback(async (eventKey: string) => {
     if (!eventKey) return;

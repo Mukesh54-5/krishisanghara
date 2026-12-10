@@ -29,7 +29,13 @@ async function runSeed() {
   const existingSchemes = await db
     .select({
       slug: schemes.slug,
+      name: schemes.name,
+      shortName: schemes.shortName,
       stateName: schemes.stateName,
+      overview: schemes.overview,
+      benefits: schemes.benefits,
+      eligibilitySummary: schemes.eligibilitySummary,
+      applicationProcedure: schemes.applicationProcedure,
       officialUrl: schemes.officialUrl,
       logoUrl: schemes.logoUrl,
       lastVerifiedDate: schemes.lastVerifiedDate,
@@ -51,10 +57,16 @@ async function runSeed() {
     const current = existingMap.get(item.slug);
     return (
       current &&
-      (current.stateName !== item.stateName ||
+      (current.name !== item.name ||
+        current.shortName !== item.shortName ||
+        current.stateName !== item.stateName ||
+        current.overview !== item.overview ||
+        current.benefits !== item.benefits ||
+        current.eligibilitySummary !== item.eligibilitySummary ||
         current.officialUrl !== item.officialUrl ||
         current.logoUrl !== item.logoUrl ||
         current.lastVerifiedDate !== item.lastVerifiedDate ||
+        JSON.stringify(current.applicationProcedure) !== JSON.stringify(item.applicationProcedure) ||
         JSON.stringify(current.eligibilityRules) !== JSON.stringify(item.eligibilityRules))
     );
   });

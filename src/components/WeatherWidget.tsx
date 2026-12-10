@@ -56,36 +56,68 @@ const WeatherIcon: React.FC<{
   return <CloudSun className={`${className} text-[#207747]`} aria-hidden="true" />;
 };
 
+const HALIYAL_FALLBACK_LOCATION = 'Haliyal, Uttara Kannada, Karnataka, India';
+const HALIYAL_DEFAULT_COORDS = {
+  lat: 15.3299733,
+  lng: 74.7646665,
+};
+
+function normalizeDefaultWeatherLocation(raw: string): string {
+  const trimmed = (raw || '').trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed || lower === 'india' || lower === 'karnataka' || lower === 'karnataka, india') {
+    return HALIYAL_FALLBACK_LOCATION;
+  }
+  return trimmed;
+}
+
 export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
   defaultLocation,
 }) => {
   const { t, i18n } = useTranslation();
   const currentLang = getNormalizedLang(i18n.language);
-  const [queryInput, setQueryInput] = useState(defaultLocation);
+  const safeDefaultLocation = normalizeDefaultWeatherLocation(defaultLocation);
+  const [queryInput, setQueryInput] = useState(safeDefaultLocation);
   const [report, setReport] = useState<WeatherReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [locating, setLocating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const lastQueryRef = useRef<{ location?: string; lat?: number; lng?: number }>({
-    location: defaultLocation,
-  });
+  const lastQueryRef = useRef<{
+    location?: string;
+    lat?: number;
+    lng?: number;
+    locationName?: string;
+  }>(
+    safeDefaultLocation === HALIYAL_FALLBACK_LOCATION
+      ? {
+          lat: HALIYAL_DEFAULT_COORDS.lat,
+          lng: HALIYAL_DEFAULT_COORDS.lng,
+          locationName: HALIYAL_FALLBACK_LOCATION,
+        }
+      : { location: safeDefaultLocation }
+  );
 
   const reportRef = useRef<WeatherReport | null>(null);
   reportRef.current = report;
   const loadedLocationRef = useRef<string | null>(null);
+  const lastErrorKindRef = useRef<'weather' | 'gps'>('weather');
   const fetchSeqRef = useRef(0);
 
   const loadWeather = useCallback(
     async (
-      params: { location?: string; lat?: number; lng?: number },
+      params: { location?: string; lat?: number; lng?: number; locationName?: string },
       langOverride?: string,
-      silent = false
+      silent = false,
+      options?: { syncInputOnSuccess?: boolean; keepExistingError?: boolean }
     ) => {
       const seq = ++fetchSeqRef.current;
       if (!silent) {
         setLoading(true);
       }
-      setErrorMsg(null);
+      if (!options?.keepExistingError) {
+        setErrorMsg(null);
+        lastErrorKindRef.current = 'weather';
+      }
       lastQueryRef.current = params;
       try {
         const data = await fetchWeather({
@@ -94,9 +126,13 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
         });
         if (seq === fetchSeqRef.current) {
           setReport(data);
+          if (options?.syncInputOnSuccess && data.locationName) {
+            setQueryInput(data.locationName);
+          }
         }
       } catch (err) {
         if (seq === fetchSeqRef.current && !silent) {
+          lastErrorKindRef.current = 'weather';
           setErrorMsg(
             err instanceof Error ? err.message : t('weather.fetchError')
           );
@@ -111,16 +147,45 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
   );
 
   useEffect(() => {
-    if (loadedLocationRef.current !== defaultLocation) {
-      loadedLocationRef.current = defaultLocation;
-      setQueryInput(defaultLocation);
-      void loadWeather({ location: defaultLocation }, currentLang, false);
+    if (loadedLocationRef.current !== safeDefaultLocation) {
+      loadedLocationRef.current = safeDefaultLocation;
+      setQueryInput(safeDefaultLocation);
+      const initialParams =
+        safeDefaultLocation === HALIYAL_FALLBACK_LOCATION
+          ? {
+              lat: HALIYAL_DEFAULT_COORDS.lat,
+              lng: HALIYAL_DEFAULT_COORDS.lng,
+              locationName: HALIYAL_FALLBACK_LOCATION,
+            }
+          : { location: safeDefaultLocation };
+      void loadWeather(initialParams, currentLang, false);
       return;
     }
     const existing = reportRef.current;
     if (!existing) return;
-    void loadWeather(lastQueryRef.current, currentLang, true);
-  }, [defaultLocation, currentLang, loadWeather]);
+    const isGpsActive =
+      lastQueryRef.current.lat !== undefined &&
+      lastQueryRef.current.lng !== undefined &&
+      !lastQueryRef.current.locationName;
+    void loadWeather(lastQueryRef.current, currentLang, true, {
+      syncInputOnSuccess: isGpsActive,
+    });
+  }, [safeDefaultLocation, currentLang, loadWeather]);
+
+  const gpsCleanupRef = useRef<(() => void) | null>(null);
+
+  const stopActiveGpsWatch = useCallback(() => {
+    if (gpsCleanupRef.current) {
+      gpsCleanupRef.current();
+      gpsCleanupRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopActiveGpsWatch();
+    };
+  }, [stopActiveGpsWatch]);
 
   const weatherDynamicTexts = useMemo(() => {
     if (!report?.current) return [];
@@ -138,31 +203,215 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!queryInput.trim()) return;
-    void loadWeather({ location: queryInput.trim() });
-  };
-
-  const handleUseGps = () => {
-    if (!navigator.geolocation) {
-      setErrorMsg(t('weather.geoUnavailable'));
+    stopActiveGpsWatch();
+    setLocating(false);
+    const trimmed = queryInput.trim();
+    lastErrorKindRef.current = 'weather';
+    if (!trimmed) {
+      setQueryInput(safeDefaultLocation);
+      if (safeDefaultLocation === HALIYAL_FALLBACK_LOCATION) {
+        void loadWeather({
+          lat: HALIYAL_DEFAULT_COORDS.lat,
+          lng: HALIYAL_DEFAULT_COORDS.lng,
+          locationName: HALIYAL_FALLBACK_LOCATION,
+        });
+      } else {
+        void loadWeather({ location: safeDefaultLocation });
+      }
       return;
     }
+    void loadWeather({ location: trimmed });
+  };
+
+  const failGpsWithoutFallback = useCallback((message: string) => {
+    setLocating(false);
+    lastErrorKindRef.current = 'gps';
+    setErrorMsg(message);
+  }, []);
+
+  const handleUseGps = () => {
+    stopActiveGpsWatch();
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      failGpsWithoutFallback(
+        'Browser GPS requires a secure HTTPS connection. Please open this portal over HTTPS or search your village/town name manually.'
+      );
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      failGpsWithoutFallback(t('weather.geoUnavailable'));
+      return;
+    }
+
     setLocating(true);
     setErrorMsg(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false);
-        void loadWeather({
-          lat: Number(pos.coords.latitude.toFixed(4)),
-          lng: Number(pos.coords.longitude.toFixed(4)),
-        });
-      },
-      () => {
-        setLocating(false);
-        setErrorMsg(t('weather.geoDenied'));
-      },
-      { enableHighAccuracy: false, timeout: 10000 }
-    );
+    lastErrorKindRef.current = 'gps';
+
+    let finished = false;
+    let watchId: number | null = null;
+    let settleTimer: number | null = null;
+    let hardTimer: number | null = null;
+    let bestPos: GeolocationPosition | null = null;
+
+    const cleanup = () => {
+      if (watchId !== null && typeof navigator.geolocation.clearWatch === 'function') {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      if (hardTimer !== null) {
+        window.clearTimeout(hardTimer);
+        hardTimer = null;
+      }
+    };
+
+    gpsCleanupRef.current = () => {
+      finished = true;
+      cleanup();
+    };
+
+    const finalizeWithBestPosition = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      gpsCleanupRef.current = null;
+
+      if (!bestPos) {
+        failGpsWithoutFallback(
+          'Unable to detect your GPS coordinates. Ensure Location/GPS is enabled on your device and try again.'
+        );
+        return;
+      }
+
+      const accuracyMeters = bestPos.coords.accuracy;
+      // Reject ultra-coarse IP/ISP-level estimates (>10 km radius) so an ISP hub city is never shown as GPS
+      if (Number.isFinite(accuracyMeters) && accuracyMeters > 10000) {
+        const approxKm = Math.round(accuracyMeters / 1000);
+        failGpsWithoutFallback(
+          `Your browser only detected an approximate network/IP location (±${approxKm} km) instead of true GPS coordinates. Enable device GPS / precise location services and retry, or enter your village/town name manually.`
+        );
+        return;
+      }
+
+      setLocating(false);
+      lastErrorKindRef.current = 'weather';
+      const lat = Number(bestPos.coords.latitude.toFixed(6));
+      const lng = Number(bestPos.coords.longitude.toFixed(6));
+      void loadWeather({ lat, lng }, currentLang, false, {
+        syncInputOnSuccess: true,
+      });
+    };
+
+    const handlePos = (pos: GeolocationPosition) => {
+      if (finished) return;
+      const incomingAcc = Number.isFinite(pos.coords.accuracy)
+        ? pos.coords.accuracy
+        : Infinity;
+      const bestAcc =
+        bestPos && Number.isFinite(bestPos.coords.accuracy)
+          ? bestPos.coords.accuracy
+          : Infinity;
+
+      if (!bestPos || incomingAcc <= bestAcc) {
+        bestPos = pos;
+      }
+
+      // Immediately accept a genuine high-accuracy GPS / precise Wi-Fi fix
+      if (incomingAcc <= 150) {
+        finalizeWithBestPosition();
+        return;
+      }
+
+      // Otherwise wait briefly for the GPS chip to refine past any initial coarse fix
+      if (settleTimer === null) {
+        settleTimer = window.setTimeout(() => {
+          finalizeWithBestPosition();
+        }, 3500);
+      }
+    };
+
+    const handleErr = (err: GeolocationPositionError) => {
+      if (finished) return;
+      if (err.code !== err.PERMISSION_DENIED && bestPos) {
+        finalizeWithBestPosition();
+        return;
+      }
+      finished = true;
+      cleanup();
+      gpsCleanupRef.current = null;
+
+      if (err.code === err.PERMISSION_DENIED) {
+        failGpsWithoutFallback(
+          'Location permission was denied. Please allow GPS/Location access in your browser settings and click Retry, or enter your village/town name manually.'
+        );
+      } else if (err.code === err.TIMEOUT) {
+        failGpsWithoutFallback(
+          'GPS signal timed out before obtaining a precise fix. Turn on device Location/GPS and click Retry, or enter your village/town name manually.'
+        );
+      } else {
+        failGpsWithoutFallback(
+          'GPS location is currently unavailable on this device. Check Location settings and click Retry, or enter your village/town name manually.'
+        );
+      }
+    };
+
+    const geoOptions: PositionOptions = {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 0,
+    };
+
+    hardTimer = window.setTimeout(() => {
+      if (finished) return;
+      if (bestPos) {
+        finalizeWithBestPosition();
+      } else {
+        finished = true;
+        cleanup();
+        gpsCleanupRef.current = null;
+        failGpsWithoutFallback(
+          'GPS signal timed out before obtaining a precise fix. Turn on device Location/GPS and click Retry, or enter your village/town name manually.'
+        );
+      }
+    }, 16000);
+
+    if (typeof navigator.geolocation.watchPosition === 'function') {
+      watchId = navigator.geolocation.watchPosition(handlePos, handleErr, geoOptions);
+    } else {
+      navigator.geolocation.getCurrentPosition(handlePos, handleErr, geoOptions);
+    }
+  };
+
+  const handleRetryOrRefresh = (fromRetryButton = false) => {
+    if (fromRetryButton && lastErrorKindRef.current === 'gps') {
+      handleUseGps();
+      return;
+    }
+    stopActiveGpsWatch();
+    setLocating(false);
+    lastErrorKindRef.current = 'weather';
+    if (
+      lastQueryRef.current.lat !== undefined &&
+      lastQueryRef.current.lng !== undefined
+    ) {
+      const isGpsActive = !lastQueryRef.current.locationName;
+      void loadWeather(lastQueryRef.current, currentLang, false, {
+        syncInputOnSuccess: isGpsActive,
+      });
+      return;
+    }
+    const targetLocation =
+      queryInput.trim() ||
+      lastQueryRef.current.location ||
+      safeDefaultLocation;
+    if (!queryInput.trim()) {
+      setQueryInput(targetLocation);
+    }
+    void loadWeather({ location: targetLocation }, currentLang, false);
   };
 
   const statusStyle = (status: 'Optimal' | 'Caution' | 'Avoid') => {
@@ -231,7 +480,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => void loadWeather(lastQueryRef.current)}
+            onClick={() => handleRetryOrRefresh(false)}
             disabled={loading}
             aria-label={t('weather.refreshAria')}
             className="p-2 border border-[#E5E7EB] rounded hover:bg-[#F5F8F5] text-[#303030]"
@@ -263,7 +512,7 @@ export const WeatherWidget: React.FC<WeatherWidgetProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => void loadWeather(lastQueryRef.current)}
+            onClick={() => handleRetryOrRefresh(true)}
             className="px-3 py-1.5 text-xs font-semibold bg-white border border-red-300 text-red-800 rounded hover:bg-red-100 self-start sm:self-center shrink-0"
           >
             {t('weather.retry')}

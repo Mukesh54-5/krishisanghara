@@ -327,11 +327,8 @@ export const DashboardPage: React.FC = () => {
 
               {/* Real-Time Local Weather & Daily Planning Widget */}
               <WeatherWidget
-                defaultLocation={
-                  [profile?.village, profile?.district, profile?.state, 'India']
-                    .filter((part): part is string => Boolean(part && part.trim()))
-                    .join(', ') || 'Bengaluru, Karnataka, India'
-                }
+                key={user.id}
+                defaultLocation="Haliyal, Uttara Kannada, Karnataka, India"
               />
 
               {/* Recommended Schemes */}
@@ -374,6 +371,11 @@ export const DashboardPage: React.FC = () => {
                             ))}
                           </ul>
                         </div>
+                        {rec.scheme.eligibilityRules?.applicationPortalAvailable === false && (
+                          <p className="mt-2 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                            {t('schemeDetail.portalUnavailable')}
+                          </p>
+                        )}
                         <div className="pt-2 flex items-center gap-3">
                           <Link
                             to={`/schemes/${rec.scheme.slug}`}
@@ -387,7 +389,11 @@ export const DashboardPage: React.FC = () => {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-xs font-bold text-[#F47721] hover:underline"
                           >
-                            <span>{t('dashboard.officialSite')}</span>
+                            <span>
+                              {rec.scheme.eligibilityRules?.applicationPortalAvailable === false
+                                ? t('schemeDetail.officialInfoShort')
+                                : t('dashboard.officialSite')}
+                            </span>
                             <ExternalLink className="w-3 h-3" />
                           </a>
                         </div>

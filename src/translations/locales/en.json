@@ -264,7 +264,7 @@
     "passwordUpdateError": "Unable to update password."
   },
   "schemes": {
-    "title": "Government Schemes Directory",
+    "title": "Government Schemes",
     "subtitle": "Search and filter verified Central Government and all 28 Indian States' agricultural schemes. Click any scheme to inspect eligibility rules, required documents, and official application links.",
     "filterGroupAria": "Filter schemes by government level",
     "tabAll": "All Schemes",
@@ -310,7 +310,10 @@
     "requiredDocuments": "Required Documents",
     "applicationProcedure": "Application Procedure",
     "departmentLabel": "Implementing Department:",
-    "officialReference": "Official Reference Website"
+    "officialReference": "Official Reference Website",
+    "portalUnavailable": "Official Application Portal Currently Unavailable",
+    "visitOfficialInfo": "Official Scheme Information",
+    "officialInfoShort": "Official Info"
   },
   "eligibility": {
     "title": "Government Scheme Eligibility Checker",

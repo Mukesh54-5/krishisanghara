@@ -1,8 +1,43 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema.ts';
+import { createMockDb } from './mockDb.ts';
 
 type AnyRow = Record<string, unknown>;
+
+const SUPABASE_RECOVERY_HOOK = Symbol('supabase:consumeRecovered');
+
+class MissingSupabaseTableError extends Error {
+  tableName: string;
+  constructor(tableName: string, message: string) {
+    super(message);
+    this.tableName = tableName;
+  }
+}
+
+function isMissingSchemaTableError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  return (
+    code === 'pgrst205' ||
+    code === '42p01' ||
+    msg.includes('could not find the table') ||
+    msg.includes('schema cache') ||
+    (msg.includes('relation') && msg.includes('does not exist'))
+  );
+}
+
+export async function consumeSupabaseSchemaRecovered(targetDb: unknown): Promise<boolean> {
+  if (!targetDb || typeof targetDb !== 'object') return false;
+  const hook = (targetDb as Record<symbol, unknown>)[SUPABASE_RECOVERY_HOOK];
+  if (typeof hook === 'function') {
+    return Boolean(await (hook as () => Promise<boolean> | boolean)());
+  }
+  return false;
+}
 
 const DRIZZLE_NAME = Symbol.for('drizzle:Name');
 const DRIZZLE_COLUMNS = Symbol.for('drizzle:Columns');
@@ -247,6 +282,9 @@ async function fetchAllRows(
     }
     const { data, error } = await q;
     if (error) {
+      if (isMissingSchemaTableError(error)) {
+        throw new MissingSupabaseTableError(tableName, error.message);
+      }
       throw new Error(`Supabase select error on ${tableName}: ${error.message}`);
     }
     const rows = (data || []) as unknown as AnyRow[];
@@ -271,11 +309,73 @@ export function createSupabaseDb(
     },
   });
 
+  let fallbackDb: ReturnType<typeof drizzle<typeof schema>> | null = null;
+  const getFallbackDb = () => {
+    if (!fallbackDb) {
+      fallbackDb = createMockDb();
+    }
+    return fallbackDb;
+  };
+
+  const MISSING_TABLE_RETRY_MS = 20_000;
+  const missingTablesUntil = new Map<string, number>();
+  const everMissingTables = new Set<string>();
+  const warnedMissingTables = new Set<string>();
+  let recoveredToLive = false;
+
+  const isTableInFallback = (tableName: string): boolean => {
+    const until = missingTablesUntil.get(tableName);
+    if (!until) return false;
+    if (Date.now() < until) return true;
+    missingTablesUntil.delete(tableName);
+    return false;
+  };
+
+  const markTableMissing = (tableName: string): void => {
+    everMissingTables.add(tableName);
+    missingTablesUntil.set(tableName, Date.now() + MISSING_TABLE_RETRY_MS);
+    if (!warnedMissingTables.has(tableName)) {
+      warnedMissingTables.add(tableName);
+      console.warn(
+        `[DB] Table public.${tableName} is not in Supabase yet — serving seeded in-memory store until supabase_schema.sql is applied.`
+      );
+    }
+  };
+
+  const markTableLive = (tableName: string): void => {
+    if (everMissingTables.delete(tableName)) {
+      recoveredToLive = true;
+    }
+  };
+
   const adapter = {
+    [SUPABASE_RECOVERY_HOOK]: async () => {
+      if (recoveredToLive) {
+        recoveredToLive = false;
+        return true;
+      }
+      if (everMissingTables.has('schemes') && !isTableInFallback('schemes')) {
+        const { error } = await client
+          .from('schemes')
+          .select('*', { count: 'exact', head: true });
+        if (!error) {
+          everMissingTables.clear();
+          missingTablesUntil.clear();
+          recoveredToLive = false;
+          return true;
+        }
+        if (isMissingSchemaTableError(error)) {
+          markTableMissing('schemes');
+        }
+      }
+      return false;
+    },
     select(projection?: Record<string, unknown>) {
+      let baseTableObj: unknown = null;
       let baseTableName = '';
       const joins: Array<{
         type: 'inner' | 'left';
+        tableObj: unknown;
         tableName: string;
         on: unknown;
       }> = [];
@@ -283,41 +383,83 @@ export function createSupabaseDb(
       let orderSpecs: unknown[] = [];
       let limitVal: number | null = null;
 
-      const execute = async (): Promise<unknown[]> => {
-        const eqFilters = whereCond ? extractEqFilters(whereCond) : [];
+      const runFallbackSelect = async (): Promise<unknown[]> => {
+        const fb = getFallbackDb() as unknown as {
+          select: (proj?: Record<string, unknown>) => {
+            from: (t: unknown) => {
+              innerJoin: (t: unknown, on: unknown) => unknown;
+              leftJoin: (t: unknown, on: unknown) => unknown;
+              where: (c: unknown) => unknown;
+              orderBy: (...s: unknown[]) => unknown;
+              limit: (n: number) => unknown;
+            };
+          };
+        };
+        let q = fb.select(projection).from(baseTableObj) as {
+          innerJoin: (t: unknown, on: unknown) => typeof q;
+          leftJoin: (t: unknown, on: unknown) => typeof q;
+          where: (c: unknown) => typeof q;
+          orderBy: (...s: unknown[]) => typeof q;
+          limit: (n: number) => typeof q;
+        };
+        for (const j of joins) {
+          q = j.type === 'inner' ? q.innerJoin(j.tableObj, j.on) : q.leftJoin(j.tableObj, j.on);
+        }
+        if (whereCond) q = q.where(whereCond);
+        if (orderSpecs.length > 0) q = q.orderBy(...orderSpecs);
+        if (limitVal !== null) q = q.limit(limitVal);
+        return await (q as unknown as Promise<unknown[]>);
+      };
 
-        // Fast path for count() without joins
-        if (projection && joins.length === 0) {
-          const projEntries = Object.entries(projection);
-          if (projEntries.length === 1 && isCountProjection(projEntries[0][1])) {
-            let cq = client.from(baseTableName).select('*', { count: 'exact', head: true });
-            const baseEq = eqFilters.filter((f) => f.tableName === baseTableName);
-            if (!whereCond || baseEq.length > 0) {
-              for (const f of baseEq) {
-                if (f.value !== undefined && f.value !== null) {
-                  cq = cq.eq(f.sqlCol, f.value);
-                }
-              }
-              const { count: cnt, error } = await cq;
-              if (error) {
-                throw new Error(`Supabase count error on ${baseTableName}: ${error.message}`);
-              }
-              return [{ [projEntries[0][0]]: cnt ?? 0 }];
-            }
-          }
+      const execute = async (): Promise<unknown[]> => {
+        if (
+          isTableInFallback(baseTableName) ||
+          joins.some((j) => isTableInFallback(j.tableName))
+        ) {
+          return await runFallbackSelect();
         }
 
-        const baseEq = eqFilters.filter((f) => f.tableName === baseTableName);
-        const baseRows = await fetchAllRows(client, baseTableName, baseEq);
+        try {
+          const eqFilters = whereCond ? extractEqFilters(whereCond) : [];
 
-        let combined: Array<Record<string, AnyRow | null>> = baseRows.map((r) => ({
-          [baseTableName]: r,
-        }));
+          // Fast path for count() without joins
+          if (projection && joins.length === 0) {
+            const projEntries = Object.entries(projection);
+            if (projEntries.length === 1 && isCountProjection(projEntries[0][1])) {
+              let cq = client.from(baseTableName).select('*', { count: 'exact', head: true });
+              const baseEq = eqFilters.filter((f) => f.tableName === baseTableName);
+              if (!whereCond || baseEq.length > 0) {
+                for (const f of baseEq) {
+                  if (f.value !== undefined && f.value !== null) {
+                    cq = cq.eq(f.sqlCol, f.value);
+                  }
+                }
+                const { count: cnt, error } = await cq;
+                if (error) {
+                  if (isMissingSchemaTableError(error)) {
+                    throw new MissingSupabaseTableError(baseTableName, error.message);
+                  }
+                  throw new Error(`Supabase count error on ${baseTableName}: ${error.message}`);
+                }
+                markTableLive(baseTableName);
+                return [{ [projEntries[0][0]]: cnt ?? 0 }];
+              }
+            }
+          }
 
-        for (const join of joins) {
-          const joinEq = eqFilters.filter((f) => f.tableName === join.tableName);
-          const rightRows = await fetchAllRows(client, join.tableName, joinEq);
-          const next: Array<Record<string, AnyRow | null>> = [];
+          const baseEq = eqFilters.filter((f) => f.tableName === baseTableName);
+          const baseRows = await fetchAllRows(client, baseTableName, baseEq);
+          markTableLive(baseTableName);
+
+          let combined: Array<Record<string, AnyRow | null>> = baseRows.map((r) => ({
+            [baseTableName]: r,
+          }));
+
+          for (const join of joins) {
+            const joinEq = eqFilters.filter((f) => f.tableName === join.tableName);
+            const rightRows = await fetchAllRows(client, join.tableName, joinEq);
+            markTableLive(join.tableName);
+            const next: Array<Record<string, AnyRow | null>> = [];
           for (const ctx of combined) {
             let matchedAny = false;
             for (const rr of rightRows) {
@@ -387,34 +529,42 @@ export function createSupabaseDb(
           return [{ [projEntries[0][0]]: combined.length }];
         }
 
-        return combined.map((ctx) => {
-          const out: AnyRow = {};
-          for (const [key, expr] of projEntries) {
-            if (isColumn(expr)) {
-              const val = getRowValue(ctx, expr);
-              out[key] = val === undefined ? null : val;
-            } else if (getTableName(expr)) {
-              const tName = getTableName(expr);
-              out[key] = ctx[tName] ? { ...ctx[tName] } : null;
-            } else {
-              out[key] = null;
+          return combined.map((ctx) => {
+            const out: AnyRow = {};
+            for (const [key, expr] of projEntries) {
+              if (isColumn(expr)) {
+                const val = getRowValue(ctx, expr);
+                out[key] = val === undefined ? null : val;
+              } else if (getTableName(expr)) {
+                const tName = getTableName(expr);
+                out[key] = ctx[tName] ? { ...ctx[tName] } : null;
+              } else {
+                out[key] = null;
+              }
             }
+            return out;
+          });
+        } catch (err) {
+          if (err instanceof MissingSupabaseTableError) {
+            markTableMissing(err.tableName);
+            return await runFallbackSelect();
           }
-          return out;
-        });
+          throw err;
+        }
       };
 
       const builder = {
         from(table: unknown) {
+          baseTableObj = table;
           baseTableName = getTableName(table);
           return builder;
         },
         innerJoin(table: unknown, on: unknown) {
-          joins.push({ type: 'inner', tableName: getTableName(table), on });
+          joins.push({ type: 'inner', tableObj: table, tableName: getTableName(table), on });
           return builder;
         },
         leftJoin(table: unknown, on: unknown) {
-          joins.push({ type: 'left', tableName: getTableName(table), on });
+          joins.push({ type: 'left', tableObj: table, tableName: getTableName(table), on });
           return builder;
         },
         where(cond: unknown) {
@@ -442,57 +592,108 @@ export function createSupabaseDb(
 
     insert(table: unknown) {
       const tableName = getTableName(table);
+      let rawValuesInput: AnyRow | AnyRow[] = [];
       let rowsToInsert: AnyRow[] = [];
       let conflictMode: 'none' | 'nothing' | 'update' = 'none';
       let conflictTargetCol: { name: string; table: unknown } | null = null;
+      let conflictTargetRaw: unknown = null;
       let conflictSet: AnyRow | null = null;
+
+      const runFallbackInsert = async (): Promise<AnyRow[]> => {
+        const fb = getFallbackDb() as unknown as {
+          insert: (t: unknown) => {
+            values: (v: AnyRow | AnyRow[]) => {
+              onConflictDoNothing: (o?: { target?: unknown }) => unknown;
+              onConflictDoUpdate: (o: { target: unknown; set: AnyRow }) => unknown;
+              returning: () => unknown;
+            };
+          };
+        };
+        let q = fb.insert(table).values(rawValuesInput) as {
+          onConflictDoNothing: (o?: { target?: unknown }) => typeof q;
+          onConflictDoUpdate: (o: { target: unknown; set: AnyRow }) => typeof q;
+          returning: () => typeof q;
+        };
+        if (conflictMode === 'nothing') {
+          q = q.onConflictDoNothing(conflictTargetRaw ? { target: conflictTargetRaw } : undefined);
+        } else if (conflictMode === 'update' && conflictTargetRaw && conflictSet) {
+          q = q.onConflictDoUpdate({ target: conflictTargetRaw, set: conflictSet });
+        }
+        return await (q.returning() as unknown as Promise<AnyRow[]>);
+      };
 
       const execute = async (): Promise<AnyRow[]> => {
         if (rowsToInsert.length === 0) return [];
-        const sqlRows = rowsToInsert.map((r) => toSqlRow(tableName, r));
+        if (isTableInFallback(tableName)) {
+          return await runFallbackInsert();
+        }
 
-        if (conflictMode === 'nothing') {
-          const { data, error } = await client
-            .from(tableName)
-            .upsert(sqlRows, {
-              ...(conflictTargetCol ? { onConflict: conflictTargetCol.name } : {}),
-              ignoreDuplicates: true,
-            })
-            .select();
-          if (error) {
-            throw new Error(`Supabase insert (ignoreDuplicates) error on ${tableName}: ${error.message}`);
+        try {
+          const sqlRows = rowsToInsert.map((r) => toSqlRow(tableName, r));
+
+          if (conflictMode === 'nothing') {
+            const { data, error } = await client
+              .from(tableName)
+              .upsert(sqlRows, {
+                ...(conflictTargetCol ? { onConflict: conflictTargetCol.name } : {}),
+                ignoreDuplicates: true,
+              })
+              .select();
+            if (error) {
+              if (isMissingSchemaTableError(error)) {
+                throw new MissingSupabaseTableError(tableName, error.message);
+              }
+              throw new Error(`Supabase insert (ignoreDuplicates) error on ${tableName}: ${error.message}`);
+            }
+            markTableLive(tableName);
+            return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
           }
-          return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
-        }
 
-        if (conflictMode === 'update' && conflictTargetCol) {
-          const mergedRows = rowsToInsert.map((r) =>
-            toSqlRow(tableName, { ...r, ...(conflictSet || {}) })
-          );
-          const { data, error } = await client
-            .from(tableName)
-            .upsert(mergedRows, { onConflict: conflictTargetCol.name })
-            .select();
-          if (error) {
-            throw new Error(`Supabase upsert error on ${tableName}: ${error.message}`);
+          if (conflictMode === 'update' && conflictTargetCol) {
+            const mergedRows = rowsToInsert.map((r) =>
+              toSqlRow(tableName, { ...r, ...(conflictSet || {}) })
+            );
+            const { data, error } = await client
+              .from(tableName)
+              .upsert(mergedRows, { onConflict: conflictTargetCol.name })
+              .select();
+            if (error) {
+              if (isMissingSchemaTableError(error)) {
+                throw new MissingSupabaseTableError(tableName, error.message);
+              }
+              throw new Error(`Supabase upsert error on ${tableName}: ${error.message}`);
+            }
+            markTableLive(tableName);
+            return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
           }
-          return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
-        }
 
-        const { data, error } = await client.from(tableName).insert(sqlRows).select();
-        if (error) {
-          throw new Error(`Supabase insert error on ${tableName}: ${error.message}`);
+          const { data, error } = await client.from(tableName).insert(sqlRows).select();
+          if (error) {
+            if (isMissingSchemaTableError(error)) {
+              throw new MissingSupabaseTableError(tableName, error.message);
+            }
+            throw new Error(`Supabase insert error on ${tableName}: ${error.message}`);
+          }
+          markTableLive(tableName);
+          return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
+        } catch (err) {
+          if (err instanceof MissingSupabaseTableError) {
+            markTableMissing(err.tableName);
+            return await runFallbackInsert();
+          }
+          throw err;
         }
-        return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
       };
 
       const builder = {
         values(vals: AnyRow | AnyRow[]) {
+          rawValuesInput = vals;
           rowsToInsert = Array.isArray(vals) ? vals : [vals];
           return builder;
         },
         onConflictDoNothing(opts?: { target?: unknown }) {
           conflictMode = 'nothing';
+          conflictTargetRaw = opts?.target ?? null;
           if (opts?.target && isColumn(opts.target)) {
             conflictTargetCol = opts.target;
           }
@@ -500,6 +701,7 @@ export function createSupabaseDb(
         },
         onConflictDoUpdate(opts: { target: unknown; set: AnyRow }) {
           conflictMode = 'update';
+          conflictTargetRaw = opts.target;
           if (isColumn(opts.target)) {
             conflictTargetCol = opts.target;
           }
@@ -525,39 +727,72 @@ export function createSupabaseDb(
       let patch: AnyRow = {};
       let whereCond: unknown = null;
 
-      const execute = async (): Promise<AnyRow[]> => {
-        const sqlPatch = toSqlRow(tableName, patch);
-        const eqFilters = whereCond ? extractEqFilters(whereCond) : [];
-        const baseEq = eqFilters.filter((f) => f.tableName === tableName);
+      const runFallbackUpdate = async (): Promise<AnyRow[]> => {
+        const fb = getFallbackDb() as unknown as {
+          update: (t: unknown) => {
+            set: (p: AnyRow) => {
+              where: (c: unknown) => { returning: () => Promise<AnyRow[]> };
+              returning: () => Promise<AnyRow[]>;
+            };
+          };
+        };
+        const q = fb.update(table).set(patch);
+        return whereCond ? await q.where(whereCond).returning() : await q.returning();
+      };
 
-        if (baseEq.length > 0 && baseEq.every((f) => f.value !== undefined && f.value !== null)) {
-          let q = client.from(tableName).update(sqlPatch);
-          for (const f of baseEq) {
-            q = q.eq(f.sqlCol, f.value);
+      const execute = async (): Promise<AnyRow[]> => {
+        if (isTableInFallback(tableName)) {
+          return await runFallbackUpdate();
+        }
+
+        try {
+          const sqlPatch = toSqlRow(tableName, patch);
+          const eqFilters = whereCond ? extractEqFilters(whereCond) : [];
+          const baseEq = eqFilters.filter((f) => f.tableName === tableName);
+
+          if (baseEq.length > 0 && baseEq.every((f) => f.value !== undefined && f.value !== null)) {
+            let q = client.from(tableName).update(sqlPatch);
+            for (const f of baseEq) {
+              q = q.eq(f.sqlCol, f.value);
+            }
+            const { data, error } = await q.select();
+            if (error) {
+              if (isMissingSchemaTableError(error)) {
+                throw new MissingSupabaseTableError(tableName, error.message);
+              }
+              throw new Error(`Supabase update error on ${tableName}: ${error.message}`);
+            }
+            markTableLive(tableName);
+            return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
           }
-          const { data, error } = await q.select();
+
+          const existingRows = await fetchAllRows(client, tableName);
+          markTableLive(tableName);
+          const matchingIds = existingRows
+            .filter((r) => !whereCond || evalCondition(whereCond, { [tableName]: r }))
+            .map((r) => r.id)
+            .filter((id) => id !== undefined && id !== null);
+
+          if (matchingIds.length === 0) return [];
+          const { data, error } = await client
+            .from(tableName)
+            .update(sqlPatch)
+            .in('id', matchingIds)
+            .select();
           if (error) {
+            if (isMissingSchemaTableError(error)) {
+              throw new MissingSupabaseTableError(tableName, error.message);
+            }
             throw new Error(`Supabase update error on ${tableName}: ${error.message}`);
           }
           return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
+        } catch (err) {
+          if (err instanceof MissingSupabaseTableError) {
+            markTableMissing(err.tableName);
+            return await runFallbackUpdate();
+          }
+          throw err;
         }
-
-        const existingRows = await fetchAllRows(client, tableName);
-        const matchingIds = existingRows
-          .filter((r) => !whereCond || evalCondition(whereCond, { [tableName]: r }))
-          .map((r) => r.id)
-          .filter((id) => id !== undefined && id !== null);
-
-        if (matchingIds.length === 0) return [];
-        const { data, error } = await client
-          .from(tableName)
-          .update(sqlPatch)
-          .in('id', matchingIds)
-          .select();
-        if (error) {
-          throw new Error(`Supabase update error on ${tableName}: ${error.message}`);
-        }
-        return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
       };
 
       const builder = {
@@ -587,46 +822,77 @@ export function createSupabaseDb(
       const tableName = getTableName(table);
       let whereCond: unknown = null;
 
+      const runFallbackDelete = async (): Promise<AnyRow[]> => {
+        const fb = getFallbackDb() as unknown as {
+          delete: (t: unknown) => {
+            where: (c: unknown) => { returning: () => Promise<AnyRow[]> };
+            returning: () => Promise<AnyRow[]>;
+          };
+        };
+        const q = fb.delete(table);
+        return whereCond ? await q.where(whereCond).returning() : await q.returning();
+      };
+
       const execute = async (): Promise<AnyRow[]> => {
-        const eqFilters = whereCond ? extractEqFilters(whereCond) : [];
-        const baseEq = eqFilters.filter((f) => f.tableName === tableName);
-
-        if (baseEq.length > 0 && baseEq.every((f) => f.value !== undefined && f.value !== null)) {
-          let q = client.from(tableName).delete();
-          for (const f of baseEq) {
-            q = q.eq(f.sqlCol, f.value);
-          }
-          const { data, error } = await q.select();
-          if (error) {
-            throw new Error(`Supabase delete error on ${tableName}: ${error.message}`);
-          }
-          return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
+        if (isTableInFallback(tableName)) {
+          return await runFallbackDelete();
         }
 
-        const existingRows = await fetchAllRows(client, tableName);
-        const matchingIds = existingRows
-          .filter((r) => !whereCond || evalCondition(whereCond, { [tableName]: r }))
-          .map((r) => r.id)
-          .filter((id) => id !== undefined && id !== null);
+        try {
+          const eqFilters = whereCond ? extractEqFilters(whereCond) : [];
+          const baseEq = eqFilters.filter((f) => f.tableName === tableName);
 
-        if (matchingIds.length === 0) return [];
+          if (baseEq.length > 0 && baseEq.every((f) => f.value !== undefined && f.value !== null)) {
+            let q = client.from(tableName).delete();
+            for (const f of baseEq) {
+              q = q.eq(f.sqlCol, f.value);
+            }
+            const { data, error } = await q.select();
+            if (error) {
+              if (isMissingSchemaTableError(error)) {
+                throw new MissingSupabaseTableError(tableName, error.message);
+              }
+              throw new Error(`Supabase delete error on ${tableName}: ${error.message}`);
+            }
+            markTableLive(tableName);
+            return ((data || []) as unknown as AnyRow[]).map((r) => fromSqlRow(tableName, r));
+          }
 
-        const removed: AnyRow[] = [];
-        const CHUNK = 100;
-        for (let i = 0; i < matchingIds.length; i += CHUNK) {
-          const { data, error } = await client
-            .from(tableName)
-            .delete()
-            .in('id', matchingIds.slice(i, i + CHUNK))
-            .select();
-          if (error) {
-            throw new Error(`Supabase delete error on ${tableName}: ${error.message}`);
+          const existingRows = await fetchAllRows(client, tableName);
+          markTableLive(tableName);
+          const matchingIds = existingRows
+            .filter((r) => !whereCond || evalCondition(whereCond, { [tableName]: r }))
+            .map((r) => r.id)
+            .filter((id) => id !== undefined && id !== null);
+
+          if (matchingIds.length === 0) return [];
+
+          const removed: AnyRow[] = [];
+          const CHUNK = 100;
+          for (let i = 0; i < matchingIds.length; i += CHUNK) {
+            const { data, error } = await client
+              .from(tableName)
+              .delete()
+              .in('id', matchingIds.slice(i, i + CHUNK))
+              .select();
+            if (error) {
+              if (isMissingSchemaTableError(error)) {
+                throw new MissingSupabaseTableError(tableName, error.message);
+              }
+              throw new Error(`Supabase delete error on ${tableName}: ${error.message}`);
+            }
+            for (const r of (data || []) as unknown as AnyRow[]) {
+              removed.push(fromSqlRow(tableName, r));
+            }
           }
-          for (const r of (data || []) as unknown as AnyRow[]) {
-            removed.push(fromSqlRow(tableName, r));
+          return removed;
+        } catch (err) {
+          if (err instanceof MissingSupabaseTableError) {
+            markTableMissing(err.tableName);
+            return await runFallbackDelete();
           }
+          throw err;
         }
-        return removed;
       };
 
       const builder = {

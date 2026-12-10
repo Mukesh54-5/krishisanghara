@@ -3,17 +3,25 @@ import { createClient, type SupabaseClient, type User as SupabaseAuthUser } from
 const supabaseUrl = (
   process.env.SUPABASE_URL ||
   process.env.VITE_SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
   ''
 ).trim();
 
 const supabaseServiceRoleKey = (
+  process.env.SUPABASE_SECRET_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   ''
 ).trim();
 
 const supabaseAnonKey = (
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
   process.env.VITE_SUPABASE_ANON_KEY ||
   process.env.SUPABASE_ANON_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   ''
 ).trim();
 
@@ -39,10 +47,30 @@ export function getSupabasePublicConfig(): {
   supabaseAnonKey: string | null;
   configuredForBrowser: boolean;
 } {
+  const safeBrowserKey =
+    supabaseAnonKey && !supabaseAnonKey.startsWith('sb_secret_')
+      ? supabaseAnonKey
+      : '';
   return {
     supabaseUrl: supabaseUrl || null,
-    supabaseAnonKey: supabaseAnonKey || null,
-    configuredForBrowser: Boolean(supabaseUrl && supabaseAnonKey),
+    supabaseAnonKey: safeBrowserKey || null,
+    configuredForBrowser: Boolean(supabaseUrl && safeBrowserKey),
+  };
+}
+
+export function getSupabaseConfigStatus(): {
+  hasUrl: boolean;
+  hasPublishableKey: boolean;
+  hasSecretKey: boolean;
+} {
+  const safeBrowserKey =
+    supabaseAnonKey && !supabaseAnonKey.startsWith('sb_secret_')
+      ? supabaseAnonKey
+      : '';
+  return {
+    hasUrl: Boolean(supabaseUrl),
+    hasPublishableKey: Boolean(safeBrowserKey),
+    hasSecretKey: Boolean(supabaseServiceRoleKey),
   };
 }
 

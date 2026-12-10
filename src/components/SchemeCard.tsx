@@ -17,6 +17,7 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
 
   const department = scheme.eligibilityRules?.department || '';
   const status = scheme.eligibilityRules?.status || 'Active';
+  const hasApplicationPortal = scheme.eligibilityRules?.applicationPortalAvailable !== false;
 
   const textsToTranslate = useMemo(
     () =>
@@ -110,24 +111,35 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ scheme }) => {
         </div>
       </div>
 
-      <div className="pt-3.5 border-t border-[#E5E7EB] flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to={`/schemes/${scheme.slug}`}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#17613A] hover:bg-[#207747] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors sm:whitespace-nowrap text-center"
-        >
-          <span>{t('home.viewDetails')}</span>
-          <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        </Link>
+      <div className="pt-3.5 border-t border-[#E5E7EB] space-y-2.5">
+        {!hasApplicationPortal && (
+          <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1">
+            {t('schemeDetail.portalUnavailable')}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to={`/schemes/${scheme.slug}`}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#17613A] hover:bg-[#207747] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors sm:whitespace-nowrap text-center"
+          >
+            <span>{t('home.viewDetails')}</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </Link>
 
-        <a
-          href={scheme.officialUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#F47721] hover:underline sm:whitespace-nowrap"
-        >
-          <span>{t('home.officialWebsite')}</span>
-          <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        </a>
+          <a
+            href={scheme.officialUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-[#F47721] hover:underline sm:whitespace-nowrap"
+          >
+            <span>
+              {hasApplicationPortal
+                ? t('home.officialWebsite')
+                : t('schemeDetail.officialInfoShort')}
+            </span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </a>
+        </div>
       </div>
     </article>
   );

@@ -83,13 +83,6 @@ export const Navbar: React.FC = () => {
     navigate('/');
   };
 
-  const schemeItems: DropdownItem[] = [
-    { label: t('nav.allSchemes'), to: '/schemes' },
-    { label: t('nav.centralSchemes'), to: '/schemes?level=Central' },
-    { label: t('nav.stateSchemes'), to: '/schemes?level=State' },
-    { label: t('nav.eligibilityChecker'), to: '/eligibility' },
-  ];
-
   const farmingItems: DropdownItem[] = [
     { label: t('nav.crops'), to: '/agriculture/crop' },
     { label: t('nav.soilInfo'), to: '/agriculture/soil' },
@@ -265,7 +258,14 @@ export const Navbar: React.FC = () => {
             >
               {t('nav.aboutUs')}
             </Link>
-            {renderDesktopDropdown('schemes', t('nav.schemes'), schemeItems, '/schemes')}
+            <Link
+              to="/schemes"
+              className={`px-1.5 xl:px-2 2xl:px-2.5 py-2.5 xl:py-3 text-xs xl:text-[13px] 2xl:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                location.pathname.startsWith('/schemes') ? 'text-[#F47721]' : 'text-white hover:text-[#F47721]'
+              }`}
+            >
+              {t('nav.schemes')}
+            </Link>
             {renderDesktopDropdown('farming', t('nav.farmingInfo'), farmingItems, '/agriculture')}
             {renderDesktopDropdown('tech', t('nav.technologies'), techItems, '/technologies')}
 
@@ -464,7 +464,13 @@ export const Navbar: React.FC = () => {
           >
             {t('nav.aboutUs')}
           </Link>
-          {renderMobileAccordion('schemes', t('nav.schemes'), schemeItems)}
+          <Link
+            to="/schemes"
+            onClick={() => setMobileOpen(false)}
+            className="block px-4 py-3 text-sm font-medium text-white border-b border-white/10 hover:bg-[#207747]"
+          >
+            {t('nav.schemes')}
+          </Link>
           {renderMobileAccordion('farming', t('nav.farmingInfo'), farmingItems)}
           {renderMobileAccordion('tech', t('nav.technologies'), techItems)}
           <Link

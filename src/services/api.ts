@@ -237,7 +237,7 @@ export async function fetchWeather(params: {
 
   const { res, data } = await fetchJsonWithRetry<
     Partial<WeatherReport> & { error?: string }
-  >(`/api/weather?${qs.toString()}`, undefined, 2);
+  >(`/api/weather?${qs.toString()}`, { cache: 'no-store' }, 2);
 
   if (res.status === 429) {
     throw new Error(
@@ -789,5 +789,54 @@ export async function clearAllNotificationsApi(token?: string | null): Promise<v
   if (!res.ok) {
     throw new Error('Failed to clear notifications');
   }
+}
+
+export async function fetchVapidPublicKey(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/notifications/vapid-public-key', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { configured?: boolean; publicKey?: string | null };
+    return data.configured && typeof data.publicKey === 'string' && data.publicKey.trim()
+      ? data.publicKey.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribeWebPushApi(
+  subscription: PushSubscriptionJSON,
+  token?: string | null
+): Promise<void> {
+  const res = await fetch('/api/notifications/push/subscribe', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      ...notificationHeaders(token),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ subscription }),
+  });
+  if (!res.ok) {
+    throw new Error('Failed to register push subscription');
+  }
+}
+
+export async function unsubscribeWebPushApi(
+  endpoint: string,
+  token?: string | null
+): Promise<void> {
+  await fetch('/api/notifications/push/unsubscribe', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      ...notificationHeaders(token),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ endpoint }),
+  });
 }
 

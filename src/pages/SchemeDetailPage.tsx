@@ -9,6 +9,7 @@ import {
   ListChecks,
   CalendarCheck,
   Landmark,
+  AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { TranslatedText, useTranslatedTexts } from '../context/DynamicTranslationContext';
@@ -110,6 +111,7 @@ export const SchemeDetailPage: React.FC = () => {
   const department = scheme.eligibilityRules?.department || '';
   const status = scheme.eligibilityRules?.status || 'Active';
   const referenceUrl = scheme.eligibilityRules?.referenceUrl || '';
+  const hasApplicationPortal = scheme.eligibilityRules?.applicationPortalAvailable !== false;
   const statusClass =
     status === 'Discontinued'
       ? 'text-red-700 bg-red-50 border-red-200'
@@ -186,14 +188,25 @@ export const SchemeDetailPage: React.FC = () => {
           {tr(scheme.overview)}
         </p>
 
-        <div id="official-portal" className="mt-6 flex flex-wrap gap-3 scroll-mt-20">
+        {!hasApplicationPortal && (
+          <div className="mt-5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+            <span>{t('schemeDetail.portalUnavailable')}</span>
+          </div>
+        )}
+
+        <div id="official-portal" className="mt-5 flex flex-wrap gap-3 scroll-mt-20">
           <a
             href={scheme.officialUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#F47721] hover:bg-[#d96312] text-white text-sm font-semibold rounded transition-colors"
           >
-            <span>{t('schemeDetail.visitOfficialPortal')}</span>
+            <span>
+              {hasApplicationPortal
+                ? t('schemeDetail.visitOfficialPortal')
+                : t('schemeDetail.visitOfficialInfo')}
+            </span>
             <ExternalLink className="w-4 h-4" aria-hidden="true" />
           </a>
 

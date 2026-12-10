@@ -18,6 +18,7 @@ export interface EligibilityRulesJson {
   department?: string;
   status?: 'Active' | 'Discontinued' | 'Temporarily Closed';
   referenceUrl?: string;
+  applicationPortalAvailable?: boolean;
   notes: string[];
 }
 
@@ -171,6 +172,17 @@ export const userNotificationStates = pgTable('user_notification_states', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: serial('id').primaryKey(),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  userAgent: text('user_agent'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(farmerProfiles, {
     fields: [users.id],
@@ -179,6 +191,7 @@ export const usersRelations = relations(users, ({ one, many }) => ({
   conversations: many(chatConversations),
   recentlyViewed: many(recentlyViewedSchemes),
   notificationStates: many(userNotificationStates),
+  pushSubscriptions: many(pushSubscriptions),
 }));
 
 export const farmerProfilesRelations = relations(farmerProfiles, ({ one }) => ({
@@ -224,6 +237,13 @@ export const schemeNotificationsRelations = relations(schemeNotifications, ({ on
 export const userNotificationStatesRelations = relations(userNotificationStates, ({ one }) => ({
   user: one(users, {
     fields: [userNotificationStates.userId],
+    references: [users.id],
+  }),
+}));
+
+export const pushSubscriptionsRelations = relations(pushSubscriptions, ({ one }) => ({
+  user: one(users, {
+    fields: [pushSubscriptions.userId],
     references: [users.id],
   }),
 }));

@@ -28,10 +28,11 @@ export const EXTRA_STATE_SCHEMES_PART1: SeedScheme[] = [
       maxLandAcres: 12.35,
       department: 'Department of Horticulture (APMIP), Government of Andhra Pradesh',
       status: 'Active',
-      referenceUrl: 'https://horticulture.ap.gov.in/',
+      referenceUrl: 'https://pmksy.gov.in/',
+      applicationPortalAvailable: false,
       notes: [
         'Farmers must not have availed APMIP micro-irrigation subsidy on the same survey number within the past 7–10 years.',
-        'Applications are processed through Rythu Bharosa Kendras (RBKs) and the APMIP portal.',
+        'Dedicated APMIP online portal (apmip.ap.gov.in) is currently unavailable; applications are submitted through local Rythu Seva Kendras (RSKs) / Village Horticulture Assistants.',
       ],
     },
     requiredDocuments: [
@@ -41,13 +42,13 @@ export const EXTRA_STATE_SCHEMES_PART1: SeedScheme[] = [
       'Bank Account Passbook & Farmer Photograph',
     ],
     applicationProcedure: [
-      'Visit your nearest Village Secretariat / Rythu Bharosa Kendra (RBK) or check apmip.ap.gov.in.',
+      'Official Application Portal Currently Unavailable online; visit your nearest Village Secretariat / Rythu Seva Kendra (RSK) for APMIP micro-irrigation registration.',
       'Submit biometric Aadhaar authentication along with Pattadar Passbook and preferred empaneled drip company.',
       'After technical field survey and administrative sanction, deposit farmer share; dealer installs system for geo-tagged verification.',
     ],
-    officialUrl: 'https://apmip.ap.gov.in/',
+    officialUrl: 'https://www.myscheme.gov.in/schemes/pmksypdmc',
     logoUrl: '/src/assets/images/schemes/andhra-pradesh-apmip-micro-irrigation.png',
-    lastVerifiedDate: '2026-10-15',
+    lastVerifiedDate: '2026-12-10',
     isPopular: false,
   },
   {
@@ -503,7 +504,7 @@ export const EXTRA_STATE_SCHEMES_PART1: SeedScheme[] = [
       farmerCategories: ['Marginal (< 1 ha)', 'Small (1-2 ha)', 'Semi-Medium (2-4 ha)', 'Medium (4-10 ha)', 'Landless / Tenant'],
       department: 'Directorate of Agriculture, Government of Goa',
       status: 'Active',
-      referenceUrl: 'https://www.myscheme.gov.in/',
+      referenceUrl: 'https://www.agri.goa.gov.in/',
       notes: [
         'Valid Goa Krishi Card is mandatory to claim seasonal assured price payouts.',
         'Acreage and actual harvested yield bills are verified by Taluka Zonal Agricultural Officers.',
@@ -516,13 +517,13 @@ export const EXTRA_STATE_SCHEMES_PART1: SeedScheme[] = [
       'Bank Passbook Details',
     ],
     applicationProcedure: [
-      'Visit www.agri.goa.gov.in or your local Zonal Agricultural Office (ZAO) to keep your Krishi Card active.',
+      'Visit the official Directorate of Agriculture Goa mKrishi portal (mkrishi.goa.gov.in), www.agri.goa.gov.in, or your local Zonal Agricultural Office (ZAO) to keep your Krishi Card active.',
       'Submit crop cultivation declaration and verified sale receipts within the notified crop marketing window.',
       'Price support difference between prevailing rate and assured benchmark is credited via DBT.',
     ],
-    officialUrl: 'https://www.agri.goa.gov.in/',
+    officialUrl: 'https://mkrishi.goa.gov.in/',
     logoUrl: '/src/assets/images/schemes/goa-assured-price-agri-produce.png',
-    lastVerifiedDate: '2026-10-15',
+    lastVerifiedDate: '2026-12-10',
     isPopular: false,
   },
   {
@@ -1168,7 +1169,7 @@ export const EXTRA_STATE_SCHEMES_PART1: SeedScheme[] = [
       minLandAcres: 0.25,
       department: 'Directorate of Agricultural Engineering, Government of Madhya Pradesh',
       status: 'Active',
-      referenceUrl: 'https://mpkrishi.mp.gov.in/',
+      referenceUrl: 'https://dbt.mpdage.mp.gov.in/',
       notes: [
         'Selected applicants must deposit a refundable Demand Draft security amount as per portal target notice.',
         'One farmer can avail tractor subsidy once in 7 years and implement subsidies every 5 years.',
@@ -1181,13 +1182,13 @@ export const EXTRA_STATE_SCHEMES_PART1: SeedScheme[] = [
       'Security Deposit DD & Tractor RC (for tractor-drawn implements)',
     ],
     applicationProcedure: [
-      'Visit farmer.mpdage.org during open target notification windows and select your required machinery.',
+      'Visit farmer.mpdage.mp.gov.in during open target notification windows and select your required machinery.',
       'Submit online Aadhaar biometric authentication (at CSC/MPOnline) along with prescribed DD details.',
       'After lottery selection and machine purchase from approved dealers, DBT subsidy is released post inspection.',
     ],
-    officialUrl: 'https://farmer.mpdage.org/',
+    officialUrl: 'https://farmer.mpdage.mp.gov.in/',
     logoUrl: '/src/assets/images/schemes/madhya-pradesh-e-krishi-yantra-anudan.png',
-    lastVerifiedDate: '2026-10-15',
+    lastVerifiedDate: '2026-12-10',
     isPopular: false,
   },
   {

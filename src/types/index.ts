@@ -32,6 +32,7 @@ export interface EligibilityRules {
   department?: string;
   status?: 'Active' | 'Discontinued' | 'Temporarily Closed' | string;
   referenceUrl?: string;
+  applicationPortalAvailable?: boolean;
   notes: string[];
 }
 
@@ -106,6 +107,7 @@ export interface EligibilityResult {
   schemeName: string;
   shortName: string;
   officialUrl: string;
+  applicationPortalAvailable?: boolean;
   status: 'eligible' | 'not_eligible' | 'more_info';
   headline: string;
   reasons: string[];

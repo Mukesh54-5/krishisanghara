@@ -255,7 +255,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!sb) {
         popup?.close();
         throw new Error(
-          'Google Sign-In requires VITE_SUPABASE_ANON_KEY (or SUPABASE_ANON_KEY) and Google OAuth configured in Supabase Authentication settings.'
+          'Google Sign-In requires a Supabase Publishable/Anon key (SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY) and Google OAuth configured in Supabase Authentication settings.'
         );
       }
 
@@ -548,7 +548,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const sb = await getSupabaseClient();
     if (!sb) {
       throw new Error(
-        'Password update via recovery link requires VITE_SUPABASE_ANON_KEY (or SUPABASE_ANON_KEY).'
+        'Password update via recovery link requires a Supabase Publishable/Anon key (SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY).'
       );
     }
     const { error } = await sb.auth.updateUser({ password: newPassword });

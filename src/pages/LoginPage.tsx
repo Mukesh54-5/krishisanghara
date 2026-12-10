@@ -253,11 +253,6 @@ export const LoginPage: React.FC = () => {
                 {t('auth.registerHere')}
               </Link>
             </p>
-
-            <div className="mt-5 pt-4 border-t border-[#E5E7EB] text-[11px] text-[#303030]/75">
-              <span className="font-semibold text-[#17613A]">{t('auth.demoAdminLabel')}</span>{' '}
-              <code>admin@farmerportal.edu</code> / <code>Admin@2026</code>
-            </div>
           </>
         )}
       </div>

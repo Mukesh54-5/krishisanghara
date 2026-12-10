@@ -9,7 +9,6 @@ import {
   Check,
   CheckCheck,
   ExternalLink,
-  RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -250,39 +249,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               <span className="leading-snug break-words">
                 {t('notifications.browserAlertsActive')}
               </span>
-            </div>
-          )}
-
-          {browserPermission === 'denied' && (
-            <div
-              role="status"
-              data-testid="browser-notifications-blocked-banner"
-              className="px-3.5 py-2.5 bg-[#FEF3C7] border-b border-[#F59E0B]/30 text-[#78350F] text-xs shrink-0 space-y-1.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-1.5 min-w-0">
-                  <BellOff className="w-3.5 h-3.5 mt-0.5 text-[#B45309] shrink-0" aria-hidden="true" />
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="font-bold leading-snug break-words">
-                      {t('notifications.browserAlertsBlockedTitle')}
-                    </p>
-                    <p className="text-[11px] text-[#78350F]/90 leading-relaxed break-words">
-                      {t('notifications.browserAlertsBlockedHelp')}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    refreshBrowserPermission();
-                  }}
-                  data-testid="recheck-browser-notifications"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/80 hover:bg-white border border-[#F59E0B]/40 text-[#92400E] font-semibold text-[11px] shrink-0 transition-colors"
-                >
-                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                  <span>{t('notifications.recheckPermission')}</span>
-                </button>
-              </div>
             </div>
           )}
 

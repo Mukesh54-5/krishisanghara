@@ -319,11 +319,21 @@ export const EligibilityPage: React.FC = () => {
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#F47721] hover:underline"
                       >
-                        <span>{t('eligibility.officialPortal')}</span>
+                        <span>
+                          {res.applicationPortalAvailable === false
+                            ? t('schemeDetail.officialInfoShort')
+                            : t('eligibility.officialPortal')}
+                        </span>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     </div>
                   </div>
+
+                  {res.applicationPortalAvailable === false && (
+                    <p className="mt-2 inline-block text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1">
+                      {t('schemeDetail.portalUnavailable')}
+                    </p>
+                  )}
 
                   {res.reasons.length > 0 && (
                     <ul className="mt-3 space-y-1 text-sm text-[#303030] list-disc ps-5">
